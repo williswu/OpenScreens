@@ -540,14 +540,17 @@ struct AboutPane: View {
             }
 
             Section {
-                Link(destination: AppLinks.repository) {
-                    Label("Source Code on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                Link(destination: AppLinks.support) {
+                    Label("Support & FAQ", systemImage: "questionmark.circle")
+                }
+                Link(destination: AppLinks.privacy) {
+                    Label("Privacy Policy", systemImage: "hand.raised")
                 }
                 Link(destination: AppLinks.issues) {
                     Label("Report a Problem", systemImage: "ladybug")
                 }
-                Link(destination: AppLinks.releases) {
-                    Label("Release Notes", systemImage: "sparkles")
+                Link(destination: AppLinks.repository) {
+                    Label("Source Code on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
                 }
             }
 
