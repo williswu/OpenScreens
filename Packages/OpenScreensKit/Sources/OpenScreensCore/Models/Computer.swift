@@ -158,13 +158,13 @@ public enum ComputerKind: String, Codable, CaseIterable, Identifiable, Sendable 
 
     public var id: Self { self }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .mac: "Mac"
-        case .windows: "Windows PC"
-        case .linux: "Linux"
-        case .raspberryPi: "Raspberry Pi"
-        case .other: "Other"
+        case .mac: LocalizedStringResource("Mac")
+        case .windows: LocalizedStringResource("Windows PC")
+        case .linux: LocalizedStringResource("Linux")
+        case .raspberryPi: LocalizedStringResource("Raspberry Pi")
+        case .other: LocalizedStringResource("Other")
         }
     }
 

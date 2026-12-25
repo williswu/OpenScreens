@@ -328,18 +328,18 @@ struct LibraryPresentationTests {
         for sort in LibrarySort.allCases {
             #expect(Set(sort.sorted(computers).map(\.id)) == Set(computers.map(\.id)))
             #expect(sort.sorted(computers).count == computers.count)
-            #expect(!sort.title.isEmpty)
+            #expect(!sort.title.key.isEmpty)
         }
-        #expect(LibrarySort.allCases.map(\.title) == ["Manual", "Name", "Last Connected", "Kind"])
+        #expect(LibrarySort.allCases.map(\.title.key) == ["Manual", "Name", "Last Connected", "Kind"])
     }
 
     @Test func layoutsAndToolbarButtonsAreLabelled() {
-        #expect(LibraryLayout.allCases.map(\.title) == ["Grid", "List"])
+        #expect(LibraryLayout.allCases.map(\.title.key) == ["Grid", "List"])
         #expect(LibraryLayout.allCases.allSatisfy { !$0.symbolName.isEmpty })
 
         let buttons = ToolbarItemKind.allCases
-        #expect(buttons.allSatisfy { !$0.title.isEmpty && !$0.symbolName.isEmpty })
-        #expect(Set(buttons.map(\.title)).count == buttons.count)
+        #expect(buttons.allSatisfy { !$0.title.key.isEmpty && !$0.symbolName.isEmpty })
+        #expect(Set(buttons.map(\.title.key)).count == buttons.count)
 
         // The default toolbar offers each of its buttons once.
         let defaults = ToolbarItemKind.defaultItems

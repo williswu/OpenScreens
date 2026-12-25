@@ -4,21 +4,21 @@ import SwiftUI
 /// Device-owner authentication for the optional app lock.
 enum BiometricGate {
     /// What the device unlocks with, for labels: "Face ID", "Touch ID", …
-    static var methodName: String {
+    static var methodName: LocalizedStringResource {
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
             #if os(macOS)
-            return "Your Password"
+            return LocalizedStringResource("Your Password")
             #else
-            return "Your Passcode"
+            return LocalizedStringResource("Your Passcode")
             #endif
         }
         switch context.biometryType {
-        case .faceID: return "Face ID"
-        case .touchID: return "Touch ID"
-        case .opticID: return "Optic ID"
-        default: return "Biometrics"
+        case .faceID: return LocalizedStringResource("Face ID")
+        case .touchID: return LocalizedStringResource("Touch ID")
+        case .opticID: return LocalizedStringResource("Optic ID")
+        default: return LocalizedStringResource("Biometrics")
         }
     }
 
@@ -125,7 +125,7 @@ struct AppLockModifier: ViewModifier {
                     .foregroundStyle(.secondary)
                 Text("OpenScreens Is Locked")
                     .font(.title2.weight(.semibold))
-                Button("Unlock with \(BiometricGate.methodName)") {
+                Button(String(localized: "Unlock with \(BiometricGate.methodName)")) {
                     Task { await unlockIfNeeded() }
                 }
                 .buttonStyle(.glassProminent)

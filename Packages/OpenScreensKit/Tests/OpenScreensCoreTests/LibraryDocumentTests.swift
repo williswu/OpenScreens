@@ -957,12 +957,12 @@ struct ComputerTests {
     }
 
     @Test func everyOptionHasATitleAndCanBeStoredByItsRawValue() {
-        #expect(Set(ComputerKind.allCases.map(\.title)).count == ComputerKind.allCases.count)
+        #expect(Set(ComputerKind.allCases.map(\.title.key)).count == ComputerKind.allCases.count)
         #expect(ComputerKind.allCases.allSatisfy { !$0.symbolName.isEmpty })
         #expect(Set(ComputerTint.allCases.map(\.title)).count == ComputerTint.allCases.count)
         #expect(ComputerTint.automatic.title == "Automatic")
         #expect(ComputerTint.teal.title == "Teal")
-        #expect(Set(QualityMode.allCases.map(\.title)).count == QualityMode.allCases.count)
-        #expect(QualityMode.allCases.allSatisfy { !$0.summary.isEmpty && !$0.symbolName.isEmpty })
+        #expect(Set(QualityMode.allCases.map(\.title.key)).count == QualityMode.allCases.count)
+        #expect(QualityMode.allCases.allSatisfy { !$0.summary.key.isEmpty && !$0.symbolName.isEmpty })
     }
 }

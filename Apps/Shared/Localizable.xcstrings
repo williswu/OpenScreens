@@ -1,0 +1,2776 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "1 device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 台设备"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "1 item with a name that cannot be shown is not listed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 个无法显示名称的项目未列出。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "1 item with a name that cannot be shown was skipped.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过了 1 个无法显示名称的项目。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "A host name, IP address or vnc:// link.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主机名、IP 地址或 vnc:// 链接。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "A newer version than this one.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "比当前版本更新的版本。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "A protected connection to the computer could not be set up.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法与电脑建立加密连接。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "A protected connection to the computer could not be set up. \\(reason)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法与电脑建立加密连接。\\(reason)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Actual Size": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实际大小"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Address": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "地址"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "All Computers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有电脑"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "All Displays": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有显示器"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Alt": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alt"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Attempt \\(attempt)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 \\(attempt) 次尝试"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Automatic": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Biometrics": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生物识别"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Cancelled": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Caps Lock": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caps Lock"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Checked just now.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刚刚检查过。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Checking for updates…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在检查更新…"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Clipboard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Command": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Computer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Computers you connect to will appear here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接过的电脑会显示在这里。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Connect": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Connect to Computer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接到电脑"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Connected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Connecting to \\(computer.displayName)…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接到 \\(computer.displayName)…"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Connecting to \\(session.computer.displayName)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接到 \\(session.computer.displayName)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Connecting…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接…"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Connections": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Connects to a host name, IP address or vnc:// link.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接到主机名、IP 地址或 vnc:// 链接。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Control": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Copied to \\((folder as NSString).lastPathComponent) on the Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制到 Mac 上的 \\((folder as NSString).lastPathComponent)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Copied to the Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制到 Mac"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Could not save the library: \\(error.localizedDescription)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存资料库：\\(error.localizedDescription)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Could not write the automatic backup: \\(error.localizedDescription)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法写入自动备份：\\(error.localizedDescription)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Curtain Mode": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帘幕模式"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Delete": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Delete \\(doomed.count) Items?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 \\(doomed.count) 个项目？"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Delete \\(pendingDeletion.count) Computers?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 \\(pendingDeletion.count) 台电脑？"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Delete “\\(computer.displayName)”?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除“\\(computer.displayName)”？"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Delete “\\(doomed[0].name)”?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除“\\(doomed[0].name)”？"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Dictation": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听写"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Displays": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示器"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Down Arrow": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下箭头"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Downloading OpenScreens \\(release.version)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下载 HomePort \\(release.version)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Downloading… \\(size(min(received, expected))) of \\(size(expected))": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下载… \\(size(min(received, expected))) / \\(size(expected))"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Downloading… \\(size(received))": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下载… \\(size(received))"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Drag computers here, or choose Move to Group from a computer's menu.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把电脑拖到这里，或在电脑菜单中选择“移到分组”。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "End": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Escape": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esc"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Exact (Drawn Remotely)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "精确（远程绘制）"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Face ID": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face ID"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Favorite": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人收藏"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Favorites": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人收藏"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "File Transfer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件传输"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Fill": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "填充"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Finding address…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在查找地址…"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Fit": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "适配"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Fit This Display": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "适配此显示器"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Forward Delete": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forward Delete"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Full Quality": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全质量"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Full Screen": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全屏幕"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Grid": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网格"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Group": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分组"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "High Performance": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高性能"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "High Performance is not available through an SSH tunnel.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High Performance 无法通过 SSH 隧道使用。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Home": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "In your library": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在资料库中"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Insert": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Installing OpenScreens \\(release.version)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在安装 HomePort \\(release.version)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Instant (Drawn Locally)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "即时（本地绘制）"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Key Positions": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按键位置"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Keyboard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "键盘"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Keychain error \\(status)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "钥匙串错误 \\(status)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Kind": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "类型"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Last Connected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近连接"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Last checked \\(date.formatted(.relative(presentation: .named))).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次检查：\\(date.formatted(.relative(presentation: .named)))。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Left Arrow": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左箭头"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Linux": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linux"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "List": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列表"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Loading…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在加载…"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Looking for nearby computers failed (DNS-SD error \\(code)).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找附近电脑失败（DNS-SD 错误 \\(code)）。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Looking for nearby computers failed: \\(error.localizedDescription)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找附近电脑失败：\\(error.localizedDescription)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Low-latency video with sound, HDR and a desktop that resizes to fit. Needs a Mac with Apple silicon and a fast connection.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "低延迟视频，含声音、HDR，桌面自动缩放适配。需要搭载 Apple 芯片的 Mac 和快速的连接。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Mac": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Manual": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Mark a computer as a favorite to keep it here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把电脑标为个人收藏，它就会出现在这里。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Menu": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menu"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Millions of Colours": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数百万色"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Modifier Keys": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修饰键"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名称"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Nearby": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附近"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "No computers match.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有匹配的电脑。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Not checked yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未检查。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Not connected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未连接"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Not set up": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未设置"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Not set up — no Tailscale app, no credentials": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未设置 — 没有 Tailscale App，也没有凭据"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Nothing was uploaded, and nothing on this device was changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有上传任何内容，本机也没有任何改动。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Off": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Offline": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "One Display": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单个显示器"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "One item": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一个项目"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "OpenScreens": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "OpenScreens \\(current)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort \\(current)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "OpenScreens \\(model.updates.currentVersion) is the newest version there is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort \\(model.updates.currentVersion) 已是最新版本。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "OpenScreens \\(release.version)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort \\(release.version)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "OpenScreens \\(release.version) is available": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort \\(release.version) 可用"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "OpenScreens \\(release.version) is ready to install": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort \\(release.version) 已准备好安装"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "OpenScreens closes and opens again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort 将关闭并重新打开。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "OpenScreens closes and opens again. The \\(connectedSessions) sessions that are open will be disconnected.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort 将关闭并重新打开。当前打开的 \\(connectedSessions) 个会话将被断开。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "OpenScreens closes and opens again. The session that is open will be disconnected.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort 将关闭并重新打开。当前打开的会话将被断开。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "OpenScreens has not connected to \\(server) before. To be sure it is the right server, compare this fingerprint with the one the server reports for its \\(prompt.keyType) key.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort 之前没有连接过 \\(server)。要确认它是正确的服务器，请将此指纹与服务器为其 \\(prompt.keyType) 密钥报告的指纹进行对比。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Opens a remote session to one of your saved computers.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开到你其中一台已保存电脑的远程会话。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Optic ID": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optic ID"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Option": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Option"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Option Is Alt": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Option 作为 Alt"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Option Types Characters": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Option 输入字符"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Option always types the character your keyboard layout gives it, and never works as Alt.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Option 始终输入你的键盘布局给出的字符，不作为 Alt。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Option always works as Alt.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Option 始终作为 Alt。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Option works as Alt, except where your keyboard layout needs it to type a symbol such as @ or {.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Option 作为 Alt，除非你的键盘布局需要它输入 @ 或 { 等符号。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Optional": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可选"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Other": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Page Down": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page Down"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Page Up": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page Up"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Passphrase for “\\(pendingImport?.name ?? ": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“\\(pendingImport?.name ?? \"”)”的口令"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密码"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Pause": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Pixel-perfect lossless picture. Uses more bandwidth.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "像素级无损画质。占用更多带宽。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Pointer Mode": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指针模式"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Preparing OpenScreens \\(release.version)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备 HomePort \\(release.version)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Print Screen": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Print Screen"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "PuTTY key files are not supported. Export the key from PuTTYgen in OpenSSH format and try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持 PuTTY 密钥文件。请在 PuTTYgen 中以 OpenSSH 格式导出密钥后重试。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Quality": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "质量"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Quick Connect": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快速连接"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Quit OpenScreens to finish. It opens again by itself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出 HomePort 以完成安装。它会自动重新打开。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Raspberry Pi": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raspberry Pi"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Ready to save": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以保存"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Recents": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Reconnecting…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重新连接…"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Reliable adaptive picture over any connection, including SSH tunnels and VPNs.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在任何连接下都有可靠的自适应画质，包括 SSH 隧道和 VPN。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Remote Display": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程显示器"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Return": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Right Arrow": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右箭头"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "SSH Key": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 密钥"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "SSH tunnel": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 隧道"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Saved": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Scaling": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缩放"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Screen not encrypted": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏幕未加密"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Screenshot": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截屏"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Scroll Lock": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scroll Lock"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Sends which key you pressed, as Apple’s Screen Sharing does, and the remote Mac’s keyboard layout decides what it types.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送你按下的按键，与 Apple“屏幕共享”一致，由远程 Mac 的键盘布局决定输入内容。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Shift": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shift"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Shortcuts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷键"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Sign In to \\(server)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录 \\(server)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Sign In to \\(session.computer.displayName)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录 \\(session.computer.displayName)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Sign In to the Secure Tunnel": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录安全隧道"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Sound": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "声音"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Space": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空格"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Standard": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标准"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Statistics": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "统计"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Super": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Super"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Synced \\($0.formatted(.relative(presentation: .named)))": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同步：\\($0.formatted(.relative(presentation: .named)))"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Syncing…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在同步…"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Tab": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tab"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Tailscale": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tailscale"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "That backup could not be read.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取该备份。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "That doesn't look like an address OpenScreens can connect to.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这看起来不像 HomePort 能连接的地址。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "That file is not an OpenScreens library backup.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该文件不是 HomePort 资料库备份。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The SSH key chosen for this computer could not be read from the keychain. \\(reason)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从钥匙串读取此电脑选定的 SSH 密钥。\\(reason)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The SSH key chosen for this computer is not on this device. Choose another key, or a password, in the computer's settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此电脑选定的 SSH 密钥不在这台设备上。请在电脑设置中选择其他密钥或密码。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The SSH server did not accept that user name and password.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 服务器不接受该用户名和密码。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The app closes and opens again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 将关闭并重新打开。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The app will open again by itself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App 将自动重新打开。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The computer did not accept that user name and password for Remote Login.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑不接受用于远程登录的该用户名和密码。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The computer did not answer. Check that it is awake and reachable from this network.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑没有应答。请确认它处于唤醒状态且可从本网络访问。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The computer refused the connection. Browsing files needs an SSH server running on it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑拒绝了连接。浏览文件需要电脑上运行 SSH 服务器。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The computer refused the connection. Check that Screen Sharing or its VNC server is turned on, and that the port is right.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑拒绝了连接。请确认“屏幕共享”或其 VNC 服务器已开启，且端口正确。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The computer refused the connection. Turn on Remote Login in System Settings › General › Sharing on that Mac to browse its files.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑拒绝了连接。请在那台 Mac 上打开“系统设置 › 通用 › 共享”中的“远程登录”，以浏览其文件。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The connection to the system's Bonjour service was closed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与系统 Bonjour 服务的连接已关闭。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The connection was interrupted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接已中断。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The connection was stopped because the SSH server's key was not trusted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接已停止，因为 SSH 服务器的密钥不受信任。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The connection was stopped because the computer's SSH key was not trusted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接已停止，因为电脑的 SSH 密钥不受信任。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The connection was stopped because the computer's \\(presented) was not trusted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接已停止，因为电脑的 \\(presented) 不受信任。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The last check did not go through": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次检查未成功"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The library could not be prepared for iCloud: \\(error.localizedDescription)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法为 iCloud 准备资料库：\\(error.localizedDescription)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The library file could not be read and was set aside as \\(aside.lastPathComponent).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取资料库文件，已另存为 \\(aside.lastPathComponent)。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The passphrase is not correct.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "口令不正确。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The session was ended from the other computer.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话已从另一台电脑结束。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The system's Bonjour service is not running.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统的 Bonjour 服务未在运行。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The text is typed on \\(session.computer.displayName) wherever its cursor is.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文本将输入到 \\(session.computer.displayName) 光标所在的位置。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The user name or password was not accepted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用户名或密码不被接受。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "The wake signal could not be sent: \\(error.localizedDescription)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法发送唤醒信号：\\(error.localizedDescription)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "There is already something called “\\(name)” here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里已经有一个叫“\\(name)”的项目。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "This app is not set up to look for nearby computers. Its Bonjour service types must be listed under NSBonjourServices in Info.plist.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本 App 尚未配置为查找附近电脑。其 Bonjour 服务类型必须列在 Info.plist 的 NSBonjourServices 下。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "This deletes them from \\(computer.displayName) for good. Folders are deleted with everything in them.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这将从 \\(computer.displayName) 上永久删除它们。文件夹连同其中所有内容一起删除。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "This is not a usable OpenSSH private key. \\(detail)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是可用的 OpenSSH 私钥。\\(detail)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "This key is in the older PEM format. Convert it to OpenSSH format with “ssh-keygen -p -f <key file>” and try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此密钥为旧的 PEM 格式。请用“ssh-keygen -p -f <key file>”转换为 OpenSSH 格式后重试。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "This key is protected by a passphrase.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此密钥受口令保护。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "This key is protected with \\(name), which is not supported. Protect it with “ssh-keygen -p -f <key file>” using the default settings and try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此密钥受 \\(name) 保护，不受支持。请用“ssh-keygen -p -f <key file>”以默认设置重新保护后重试。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Thousands of Colours": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数千色"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Touch": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "触控"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Touch ID": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touch ID"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Trackpad": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "触控板"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Two Virtual Displays": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两个虚拟显示器"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Type Password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入密码"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Types what your keyboard types, whichever keyboard layout the remote Mac uses.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入你的键盘所打出的字符，与远程 Mac 的键盘布局无关。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Unlock with \\(BiometricGate.methodName)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 \\(BiometricGate.methodName) 解锁"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Up Arrow": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上箭头"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Up to date": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已是最新"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Verifying the SSH server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在验证 SSH 服务器"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Verifying the computer": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在验证电脑"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Version \\(entry.version.description)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本 \\(entry.version.description)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Version \\(short) (\\(build))": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本 \\(short)（\\(build)）"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Waiting for sign in": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待登录"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Waking \\(session.computer.displayName)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在唤醒 \\(session.computer.displayName)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "What's New": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新功能"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "What's New in OpenScreens \\(newest.version)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort \\(newest.version) 的新功能"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "When it is ready you are asked before OpenScreens closes, because a session is open.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "准备就绪时，HomePort 关闭前会先询问你，因为有一个会话正在打开。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "When it is ready, OpenScreens closes and opens again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "准备就绪时，HomePort 将关闭并重新打开。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Windows": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Windows PC": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 电脑"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "With system shortcuts on, combinations such as ⌘Q and ⌘W act on the remote Mac while the pointer is over its screen.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启系统快捷键后，⌘Q、⌘W 等组合键在指针位于其屏幕上时会作用于远程 Mac。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "With ⌘ as Control, familiar shortcuts such as ⌘C and ⌘V work as Ctrl+C and Ctrl+V on the remote computer.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以 ⌘ 作为 Control 时，⌘C、⌘V 等常用快捷键在远程电脑上相当于 Ctrl+C 和 Ctrl+V。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "You can start a new list of trusted computers under SSH Keys in Settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你可以在“设置 › SSH 密钥”下新建一份受信任电脑列表。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "You can start a new list under SSH Keys in Settings.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你可以在“设置 › SSH 密钥”下新建一份列表。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "You have \\(current)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你使用的是 \\(current)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "You have \\(current).": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你使用的是 \\(current)。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Your Passcode": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的密码"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Your Password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的密码"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "Your keys could not be read from the keychain. \\(keysProblem)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从钥匙串读取你的密钥。\\(keysProblem)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(backup.date.formatted(date: .abbreviated, time: .omitted)) — \\(backup.computerCount) computers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(backup.date.formatted(date: .abbreviated, time: .omitted)) — \\(backup.computerCount) 台电脑"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(count) devices": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(count) 台设备"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(count) items with names that cannot be shown are not listed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(count) 个无法显示名称的项目未列出。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(done) of \\(total)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(done) / \\(total)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(error.localizedDescription) \\(RemoteSession.trustedServersAdvice)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(error.localizedDescription) \\(RemoteSession.trustedServersAdvice)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(error.localizedDescription) \\(Self.trustedServersAdvice)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(error.localizedDescription) \\(Self.trustedServersAdvice)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(keyboardInput.wrappedValue.explanation(for: kind)) \\(shortcutsFooter)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(keyboardInput.wrappedValue.explanation(for: kind)) \\(shortcutsFooter)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(kind) keys are not supported; use an Ed25519 or ECDSA key.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持 \\(kind) 密钥；请使用 Ed25519 或 ECDSA 密钥。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(names.count) of these are already in this folder.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其中 \\(names.count) 个已在此文件夹中。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(names[0]) and \\(names.count - 1) more": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(names[0]) 等 \\(names.count - 1) 个文件"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(reason) \\(Self.trustedComputersAdvice)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(reason) \\(Self.trustedComputersAdvice)"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(self.computer.host) protected its connections with a certificate or key before, and is not offering to now. Someone may be intercepting the connection, or its VNC server was set up again. If you know why, forget the computer under SSH Keys in Settings and connect again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(self.computer.host) 之前用证书或密钥保护连接，现在却不再提供。可能有人在拦截连接，或其 VNC 服务器被重新设置过。如果你知道原因，请在“设置 › SSH 密钥”中忘记这台电脑后重新连接。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(server) encrypts the connection with a certificate of its own, which no authority has signed. To be sure it is the right computer, compare this with the certificate's SHA-256 fingerprint there.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(server) 用自己的证书加密连接，该证书未经任何机构签名。要确认是正确的电脑，请将其与该证书在那台电脑上的 SHA-256 指纹进行对比。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(server) encrypts the connection with a key of its own. To be sure it is the right computer, compare this signature with the one its VNC server shows.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(server) 用自己的密钥加密连接。要确认是正确的电脑，请将此签名与其 VNC 服务器显示的签名进行对比。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(server) is not presenting the \\(presented) OpenScreens trusted before. Someone may be intercepting the connection, or \\(subject) was set up again. Continue only if you know why the \\(presented) changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\\(server) 呈现的不是 HomePort 之前信任的 \\(presented)。可能有人在拦截连接，或 \\(subject) 被重新设置过。仅在你知道 \\(presented) 变化的原因时才继续。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "\\(skippedCount) items with names that cannot be shown were skipped.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过了 \\(skippedCount) 个无法显示名称的项目。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "iCloud is not available on this device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备上 iCloud 不可用"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "“\\(folder)” holds items with names that cannot be shown, which can only be deleted on the computer itself.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“\\(folder)”中含有无法显示名称的项目，只能在电脑本身上删除。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "“\\(names[0])” is already in this folder.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“\\(names[0])”已在此文件夹中。"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "HomePort": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort"
+          }
+        }
+      }
+    },
+    "HomePort is based on OpenScreens (MIT License). It is an independent project and is not affiliated with Apple Inc. or any other remote-desktop vendor.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort 基于 OpenScreens（MIT 许可证）构建。它是独立项目，与 Apple Inc. 或任何其他远程桌面厂商无关。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

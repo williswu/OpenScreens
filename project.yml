@@ -48,6 +48,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(OPENSCREENS_BUNDLE_ID)
         INFOPLIST_FILE: Apps/iOS/Info.plist
         CODE_SIGN_ENTITLEMENTS: Apps/iOS/OpenScreens.entitlements
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "Apple Distribution"
+        PROVISIONING_PROFILE_SPECIFIER: "HomePort CI Store"
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO

@@ -118,15 +118,15 @@ struct TailscaleSettingsPane: View {
         switch model.tailscale.state {
         case .notConfigured:
             #if os(macOS)
-            return "Not set up — no Tailscale app, no credentials"
+            return String(localized: "Not set up — no Tailscale app, no credentials")
             #else
-            return "Not set up"
+            return String(localized: "Not set up")
             #endif
         case .loading:
-            return "Loading…"
+            return String(localized: "Loading…")
         case .ready:
             let count = model.tailscale.devices.count
-            return count == 1 ? "1 device" : "\(count) devices"
+            return count == 1 ? String(localized: "1 device") : String(localized: "\(count) devices")
         case .failed(let message):
             return message
         }
@@ -220,7 +220,7 @@ struct SSHKeysSettingsPane: View {
         Form {
             Section {
                 if let keysProblem {
-                    Text("Your keys could not be read from the keychain. \(keysProblem)")
+                    Text(String(localized: "Your keys could not be read from the keychain. \(keysProblem)"))
                 } else if keys.isEmpty {
                     Text("No keys yet")
                         .foregroundStyle(.secondary)
@@ -318,7 +318,7 @@ struct SSHKeysSettingsPane: View {
             }
         }
         .alert(
-            "Passphrase for “\(pendingImport?.name ?? "")”",
+            String(localized: "Passphrase for “\(pendingImport?.name ?? "")”"),
             isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
             presenting: pendingImport
         ) { pending in
@@ -531,7 +531,7 @@ struct SSHKeysSettingsPane: View {
             } catch SSHKeyError.passphraseRequired {
                 pendingImport = pending
             } catch SSHKeyError.wrongPassphrase {
-                errorMessage = "The passphrase is not correct."
+                errorMessage = String(localized: "The passphrase is not correct.")
             } catch {
                 errorMessage = error.localizedDescription
             }

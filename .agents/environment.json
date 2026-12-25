@@ -1,0 +1,27 @@
+{
+  "name": "HomePort (OpenScreens)",
+  "description": "Linux cloud agents handle code review, refactoring, localization, and script/docs work. Full SwiftPM tests and Apple-signed Xcode builds require macOS (local + Remote Control).",
+  "setup": [
+    "git status --short"
+  ],
+  "environment": {
+    "DEVELOPER_MODE": "cloud-readonly-apple-sdk"
+  },
+  "notes": {
+    "cloud_tasks": [
+      "Code review, Swift refactoring, Localizable.xcstrings / zh-Hans.lproj localization, docs and shell script edits"
+    ],
+    "macos_only_checks": [
+      "swift test --package-path Packages/OpenScreensKit --no-parallel",
+      "swift test --package-path Vendor/rootshell-vnc --filter \"RFBProtocolTests|RFBTransportTests|VideoSourceFrameCounterTests|FileTransferNameTests|RemoteDisplaySizeTests\"",
+      "xcodebuild build -project OpenScreens.xcodeproj -scheme \"OpenScreens\" -destination \"platform=macOS\" CODE_SIGNING_ALLOWED=NO",
+      "xcodebuild build -project OpenScreens.xcodeproj -scheme \"OpenScreens iOS\" -destination \"generic/platform=iOS Simulator\" CODE_SIGNING_ALLOWED=NO"
+    ],
+    "local_remote_control_required": [
+      "xcodegen generate",
+      "scripts/release-ios.sh (Apple Distribution + HomePort CI Store + xcrun altool)",
+      "scripts/release-mac.sh (Developer ID + notarytool + Sparkle)"
+    ],
+    "secrets": "Use cloud Network secrets for any external API tokens; never commit .p8 keys or Signing.xcconfig"
+  }
+}

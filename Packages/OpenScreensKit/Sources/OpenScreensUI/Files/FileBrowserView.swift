@@ -110,7 +110,7 @@ public struct FileBrowserView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This deletes them from \(computer.displayName) for good. Folders are deleted with everything in them.")
+            Text(String(localized: "This deletes them from \(computer.displayName) for good. Folders are deleted with everything in them."))
         }
         .confirmationDialog(
             replacementTitle,
@@ -153,7 +153,7 @@ public struct FileBrowserView: View {
         case .connecting:
             VStack(spacing: 12) {
                 ProgressView()
-                Text("Connecting to \(computer.displayName)…")
+                Text(String(localized: "Connecting to \(computer.displayName)…"))
                     .foregroundStyle(.secondary)
             }
         case .signIn(let prompt):
@@ -346,14 +346,16 @@ public struct FileBrowserView: View {
     }
 
     private var deletionTitle: String {
-        doomed.count == 1 ? "Delete “\(doomed[0].name)”?" : "Delete \(doomed.count) Items?"
+        doomed.count == 1
+            ? String(localized: "Delete “\(doomed[0].name)”?")
+            : String(localized: "Delete \(doomed.count) Items?")
     }
 
     private var replacementTitle: String {
         let names = browser?.conflicts(for: pendingUpload) ?? []
         return names.count == 1
-            ? "“\(names[0])” is already in this folder."
-            : "\(names.count) of these are already in this folder."
+            ? String(localized: "“\(names[0])” is already in this folder.")
+            : String(localized: "\(names.count) of these are already in this folder.")
     }
 }
 
@@ -508,9 +510,13 @@ private struct FileSignInCard: View {
                     .frame(height: 44)
                 Text("Sign In to Browse Files")
                     .font(.title3.weight(.semibold))
-                Text(computer.kind.isApple
-                    ? "Files are reached through Remote Login, with your account on \(computer.displayName)."
-                    : "Files are reached through SSH, with your account on \(computer.displayName).")
+                Group {
+                    if computer.kind.isApple {
+                        Text("Files are reached through Remote Login, with your account on \(computer.displayName).")
+                    } else {
+                        Text("Files are reached through SSH, with your account on \(computer.displayName).")
+                    }
+                }
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

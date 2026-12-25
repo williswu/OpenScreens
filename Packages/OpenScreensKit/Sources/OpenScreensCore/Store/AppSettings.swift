@@ -222,10 +222,10 @@ public enum LibraryLayout: String, CaseIterable, Identifiable, Sendable {
 
     public var id: Self { self }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .grid: "Grid"
-        case .list: "List"
+        case .grid: LocalizedStringResource("Grid")
+        case .list: LocalizedStringResource("List")
         }
     }
 
@@ -245,12 +245,12 @@ public enum LibrarySort: String, CaseIterable, Identifiable, Sendable {
 
     public var id: Self { self }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .manual: "Manual"
-        case .name: "Name"
-        case .lastConnected: "Last Connected"
-        case .kind: "Kind"
+        case .manual: LocalizedStringResource("Manual")
+        case .name: LocalizedStringResource("Name")
+        case .lastConnected: LocalizedStringResource("Last Connected")
+        case .kind: LocalizedStringResource("Kind")
         }
     }
 
@@ -270,7 +270,7 @@ public enum LibrarySort: String, CaseIterable, Identifiable, Sendable {
         case .kind:
             computers.sorted {
                 if $0.kind != $1.kind {
-                    return $0.kind.title < $1.kind.title
+                    return $0.kind.title.key < $1.kind.title.key
                 }
                 return $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
             }
@@ -304,24 +304,24 @@ public enum ToolbarItemKind: String, CaseIterable, Identifiable, Codable, Sendab
         .displays, .curtain, .screenshot, .files,
     ]
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .keyboard: "Keyboard"
-        case .modifiers: "Modifier Keys"
-        case .shortcuts: "Shortcuts"
-        case .inputMode: "Pointer Mode"
-        case .clipboard: "Clipboard"
-        case .displays: "Displays"
-        case .scaling: "Scaling"
-        case .quality: "Quality"
-        case .curtain: "Curtain Mode"
-        case .audio: "Sound"
-        case .screenshot: "Screenshot"
-        case .files: "File Transfer"
-        case .typePassword: "Type Password"
-        case .dictation: "Dictation"
-        case .statistics: "Statistics"
-        case .fullScreen: "Full Screen"
+        case .keyboard: LocalizedStringResource("Keyboard")
+        case .modifiers: LocalizedStringResource("Modifier Keys")
+        case .shortcuts: LocalizedStringResource("Shortcuts")
+        case .inputMode: LocalizedStringResource("Pointer Mode")
+        case .clipboard: LocalizedStringResource("Clipboard")
+        case .displays: LocalizedStringResource("Displays")
+        case .scaling: LocalizedStringResource("Scaling")
+        case .quality: LocalizedStringResource("Quality")
+        case .curtain: LocalizedStringResource("Curtain Mode")
+        case .audio: LocalizedStringResource("Sound")
+        case .screenshot: LocalizedStringResource("Screenshot")
+        case .files: LocalizedStringResource("File Transfer")
+        case .typePassword: LocalizedStringResource("Type Password")
+        case .dictation: LocalizedStringResource("Dictation")
+        case .statistics: LocalizedStringResource("Statistics")
+        case .fullScreen: LocalizedStringResource("Full Screen")
         }
     }
 

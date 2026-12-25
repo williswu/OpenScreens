@@ -27,7 +27,7 @@ private func deliver(_ link: AppLink) {
 
 /// A saved computer, as Shortcuts, Siri and Spotlight see it.
 struct ComputerEntity: AppEntity, IndexedEntity {
-    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Computer")
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("Computer"))
     static let defaultQuery = ComputerQuery()
 
     let id: UUID
@@ -82,11 +82,11 @@ struct ComputerQuery: EntityStringQuery {
 struct ConnectToComputerIntent: AppIntent {
     static let title: LocalizedStringResource = "Connect to Computer"
     static let description = IntentDescription(
-        "Opens a remote session to one of your saved computers.",
-        categoryName: "Connections")
+        LocalizedStringResource("Opens a remote session to one of your saved computers."),
+        categoryName: LocalizedStringResource("Connections"))
     static let supportedModes: IntentModes = .foreground
 
-    @Parameter(title: "Computer")
+    @Parameter(title: LocalizedStringResource("Computer"))
     var computer: ComputerEntity
 
     static var parameterSummary: some ParameterSummary {
@@ -104,11 +104,11 @@ struct ConnectToComputerIntent: AppIntent {
 struct QuickConnectIntent: AppIntent {
     static let title: LocalizedStringResource = "Quick Connect"
     static let description = IntentDescription(
-        "Connects to a host name, IP address or vnc:// link.",
-        categoryName: "Connections")
+        LocalizedStringResource("Connects to a host name, IP address or vnc:// link."),
+        categoryName: LocalizedStringResource("Connections"))
     static let supportedModes: IntentModes = .foreground
 
-    @Parameter(title: "Address", description: "A host name, IP address or vnc:// link.")
+    @Parameter(title: LocalizedStringResource("Address"), description: LocalizedStringResource("A host name, IP address or vnc:// link."))
     var address: String
 
     static var parameterSummary: some ParameterSummary {

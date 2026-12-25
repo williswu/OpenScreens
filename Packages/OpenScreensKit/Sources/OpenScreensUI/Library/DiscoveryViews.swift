@@ -243,10 +243,10 @@ private struct DiscoveredCard: View {
     }
 
     private var accessibilityText: String {
-        var parts = [computer.name, computer.kind.title, computer.subtitle]
+        var parts = [computer.name, String(localized: computer.kind.title), computer.subtitle]
         if let detail = computer.detail { parts.append(detail) }
-        if !computer.isOnline { parts.append("Offline") }
-        if saved != nil { parts.append("In your library") }
+        if !computer.isOnline { parts.append(String(localized: "Offline")) }
+        if saved != nil { parts.append(String(localized: "In your library")) }
         return parts.joined(separator: ", ")
     }
 }

@@ -255,7 +255,7 @@ public final class TailscaleDirectory {
     }
 
     nonisolated static func message(for error: any Error) -> String {
-        (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription
+        String(describing: (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription)
     }
 
     // MARK: - Choosing a source

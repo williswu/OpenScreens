@@ -13,15 +13,15 @@ public enum LibraryFilter: Hashable, Sendable {
     /// Devices in the user's tailnet. Not part of the library.
     case tailscale
 
-    func title(in library: LibraryStore) -> String {
+    func title(in library: LibraryStore) -> LocalizedStringResource {
         switch self {
-        case .all: "All Computers"
-        case .favorites: "Favorites"
-        case .recents: "Recents"
-        case .group(let id): library.group(id)?.name ?? "Group"
-        case .tag(let tag): "#\(tag)"
-        case .nearby: "Nearby"
-        case .tailscale: "Tailscale"
+        case .all: LocalizedStringResource("All Computers")
+        case .favorites: LocalizedStringResource("Favorites")
+        case .recents: LocalizedStringResource("Recents")
+        case .group(let id): LocalizedStringResource("\(library.group(id)?.name ?? "Group")")
+        case .tag(let tag): LocalizedStringResource("#\(tag)")
+        case .nearby: LocalizedStringResource("Nearby")
+        case .tailscale: LocalizedStringResource("Tailscale")
         }
     }
 

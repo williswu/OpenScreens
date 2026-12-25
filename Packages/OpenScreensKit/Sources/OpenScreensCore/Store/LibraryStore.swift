@@ -416,7 +416,7 @@ public final class LibraryStore {
         do {
             try document.encoded().write(to: url, options: .atomic)
         } catch {
-            lastError = "Could not write the automatic backup: \(error.localizedDescription)"
+            lastError = String(localized: "Could not write the automatic backup: \(error.localizedDescription)")
             return
         }
         let existing = automaticBackups()
@@ -461,7 +461,7 @@ public final class LibraryStore {
             let aside = fileURL.deletingPathExtension()
                 .appendingPathExtension("unreadable-\(Int(Date.now.timeIntervalSince1970)).json")
             try? FileManager.default.moveItem(at: fileURL, to: aside)
-            lastError = "The library file could not be read and was set aside as \(aside.lastPathComponent)."
+            lastError = String(localized: "The library file could not be read and was set aside as \(aside.lastPathComponent).")
         }
     }
 
@@ -489,7 +489,7 @@ public final class LibraryStore {
             try document.encoded().write(to: fileURL, options: .atomic)
             lastError = nil
         } catch {
-            lastError = "Could not save the library: \(error.localizedDescription)"
+            lastError = String(localized: "Could not save the library: \(error.localizedDescription)")
         }
     }
 }

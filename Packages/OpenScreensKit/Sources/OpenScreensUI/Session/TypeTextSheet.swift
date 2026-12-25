@@ -37,7 +37,7 @@ struct TypeTextSheet: View {
 
                 Toggle("Press Return Afterwards", isOn: $pressesReturn)
 
-                Text("The text is typed on \(session.computer.displayName) wherever its cursor is.")
+                Text(String(localized: "The text is typed on \(session.computer.displayName) wherever its cursor is."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

@@ -199,22 +199,22 @@ public enum QualityMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var id: Self { self }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .highPerformance: "High Performance"
-        case .standard: "Standard"
-        case .fullQuality: "Full Quality"
+        case .highPerformance: LocalizedStringResource("High Performance")
+        case .standard: LocalizedStringResource("Standard")
+        case .fullQuality: LocalizedStringResource("Full Quality")
         }
     }
 
-    public var summary: String {
+    public var summary: LocalizedStringResource {
         switch self {
         case .highPerformance:
-            "Low-latency video with sound, HDR and a desktop that resizes to fit. Needs a Mac with Apple silicon and a fast connection."
+            LocalizedStringResource("Low-latency video with sound, HDR and a desktop that resizes to fit. Needs a Mac with Apple silicon and a fast connection.")
         case .standard:
-            "Reliable adaptive picture over any connection, including SSH tunnels and VPNs."
+            LocalizedStringResource("Reliable adaptive picture over any connection, including SSH tunnels and VPNs.")
         case .fullQuality:
-            "Pixel-perfect lossless picture. Uses more bandwidth."
+            LocalizedStringResource("Pixel-perfect lossless picture. Uses more bandwidth.")
         }
     }
 
@@ -242,10 +242,10 @@ public enum ResolutionMode: String, Codable, CaseIterable, Identifiable, Sendabl
 
     public var id: Self { self }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .matchWindow: "Fit This Display"
-        case .remote: "Remote Display"
+        case .matchWindow: LocalizedStringResource("Fit This Display")
+        case .remote: LocalizedStringResource("Remote Display")
         }
     }
 
@@ -265,11 +265,11 @@ public enum DisplayLayout: String, Codable, CaseIterable, Identifiable, Sendable
 
     public var id: Self { self }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .single: "One Display"
-        case .allCombined: "All Displays"
-        case .twoVirtual: "Two Virtual Displays"
+        case .single: LocalizedStringResource("One Display")
+        case .allCombined: LocalizedStringResource("All Displays")
+        case .twoVirtual: LocalizedStringResource("Two Virtual Displays")
         }
     }
 
@@ -319,11 +319,11 @@ public enum ScalingMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var id: Self { self }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .fit: "Fit"
-        case .fill: "Fill"
-        case .actualSize: "Actual Size"
+        case .fit: LocalizedStringResource("Fit")
+        case .fill: LocalizedStringResource("Fill")
+        case .actualSize: LocalizedStringResource("Actual Size")
         }
     }
 
@@ -349,10 +349,10 @@ public enum ColorDepth: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var id: Self { self }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .full: "Millions of Colours"
-        case .thousands: "Thousands of Colours"
+        case .full: LocalizedStringResource("Millions of Colours")
+        case .thousands: LocalizedStringResource("Thousands of Colours")
         }
     }
 
@@ -371,10 +371,10 @@ public enum CursorMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var id: Self { self }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .local: "Instant (Drawn Locally)"
-        case .remote: "Exact (Drawn Remotely)"
+        case .local: LocalizedStringResource("Instant (Drawn Locally)")
+        case .remote: LocalizedStringResource("Exact (Drawn Remotely)")
         }
     }
 
@@ -392,10 +392,10 @@ public enum TouchInputMode: String, Codable, CaseIterable, Identifiable, Sendabl
 
     public var id: Self { self }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .trackpad: "Trackpad"
-        case .touch: "Touch"
+        case .trackpad: LocalizedStringResource("Trackpad")
+        case .touch: LocalizedStringResource("Touch")
         }
     }
 
@@ -433,26 +433,26 @@ public enum KeyboardInputMode: String, Codable, CaseIterable, Identifiable, Send
         kind.isApple ? [.automatic, .keystrokes] : [.automatic, .keystrokes, .unicode]
     }
 
-    public func title(for kind: ComputerKind) -> String {
+    public func title(for kind: ComputerKind) -> LocalizedStringResource {
         switch self {
-        case .automatic: "Automatic"
-        case .keystrokes: kind.isApple ? "Key Positions" : "Option Is Alt"
-        case .unicode: "Option Types Characters"
+        case .automatic: LocalizedStringResource("Automatic")
+        case .keystrokes: kind.isApple ? LocalizedStringResource("Key Positions") : LocalizedStringResource("Option Is Alt")
+        case .unicode: LocalizedStringResource("Option Types Characters")
         }
     }
 
-    public func explanation(for kind: ComputerKind) -> String {
+    public func explanation(for kind: ComputerKind) -> LocalizedStringResource {
         switch (self, kind.isApple) {
         case (.keystrokes, true):
-            "Sends which key you pressed, as Apple\u{2019}s Screen Sharing does, and the remote Mac\u{2019}s keyboard layout decides what it types."
+            LocalizedStringResource("Sends which key you pressed, as Apple\u{2019}s Screen Sharing does, and the remote Mac\u{2019}s keyboard layout decides what it types.")
         case (_, true):
-            "Types what your keyboard types, whichever keyboard layout the remote Mac uses."
+            LocalizedStringResource("Types what your keyboard types, whichever keyboard layout the remote Mac uses.")
         case (.automatic, false):
-            "Option works as Alt, except where your keyboard layout needs it to type a symbol such as @ or {."
+            LocalizedStringResource("Option works as Alt, except where your keyboard layout needs it to type a symbol such as @ or {.")
         case (.keystrokes, false):
-            "Option always works as Alt."
+            LocalizedStringResource("Option always works as Alt.")
         case (.unicode, false):
-            "Option always types the character your keyboard layout gives it, and never works as Alt."
+            LocalizedStringResource("Option always types the character your keyboard layout gives it, and never works as Alt.")
         }
     }
 
@@ -510,10 +510,10 @@ public enum SSHAuthentication: String, Codable, CaseIterable, Identifiable, Send
 
     public var id: Self { self }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .password: "Password"
-        case .key: "SSH Key"
+        case .password: LocalizedStringResource("Password")
+        case .key: LocalizedStringResource("SSH Key")
         }
     }
 

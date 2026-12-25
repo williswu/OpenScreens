@@ -13,14 +13,14 @@ struct SessionStatusOverlay: View {
             case .idle, .connecting:
                 ProgressCard(
                     computer: session.computer,
-                    title: "Connecting to \(session.computer.displayName)",
+                    title: String(localized: "Connecting to \(session.computer.displayName)"),
                     detail: session.progressDescription,
                     onCancel: onClose)
             case .reconnecting(let attempt):
                 ProgressCard(
                     computer: session.computer,
                     title: "Reconnecting…",
-                    detail: attempt > 1 ? "Attempt \(attempt)" : "The connection was interrupted.",
+                    detail: attempt > 1 ? String(localized: "Attempt \(attempt)") : String(localized: "The connection was interrupted."),
                     onCancel: onClose)
             case .awaitingCredentials(let prompt):
                 CredentialCard(session: session, prompt: prompt, onCancel: onClose)
@@ -37,7 +37,7 @@ struct SessionStatusOverlay: View {
                 if session.isWaking {
                     ProgressCard(
                         computer: session.computer,
-                        title: "Waking \(session.computer.displayName)",
+                        title: String(localized: "Waking \(session.computer.displayName)"),
                         detail: "Giving it a moment to wake up…",
                         onCancel: onClose)
                 } else {
@@ -253,19 +253,19 @@ struct HostKeyCard: View {
     private var explanation: String {
         if prompt.keyHasChanged {
             let subject = prompt.subject == .sshServer ? "the server" : "its screen sharing"
-            return "\(server) is not presenting the \(presented) OpenScreens trusted before. Someone may be intercepting the connection, or \(subject) was set up again. Continue only if you know why the \(presented) changed."
+            return String(localized: "\(server) is not presenting the \(presented) OpenScreens trusted before. Someone may be intercepting the connection, or \(subject) was set up again. Continue only if you know why the \(presented) changed.")
         }
         switch prompt.subject {
         case .sshServer:
-            return "OpenScreens has not connected to \(server) before. To be sure it is the right server, compare this fingerprint with the one the server reports for its \(prompt.keyType) key."
+            return String(localized: "OpenScreens has not connected to \(server) before. To be sure it is the right server, compare this fingerprint with the one the server reports for its \(prompt.keyType) key.")
         case .certificate:
-            return "\(server) encrypts the connection with a certificate of its own, which no authority has signed. To be sure it is the right computer, compare this with the certificate's SHA-256 fingerprint there."
+            return String(localized: "\(server) encrypts the connection with a certificate of its own, which no authority has signed. To be sure it is the right computer, compare this with the certificate's SHA-256 fingerprint there.")
         case .serverKey:
-            return "\(server) encrypts the connection with a key of its own. To be sure it is the right computer, compare this signature with the one its VNC server shows."
+            return String(localized: "\(server) encrypts the connection with a key of its own. To be sure it is the right computer, compare this signature with the one its VNC server shows.")
         }
     }
 
-    private func fingerprint(_ label: String, _ value: String) -> some View {
+    private func fingerprint(_ label: LocalizedStringResource, _ value: String) -> some View {
         // A key's short signature is what there is to compare. The digest
         // that follows it in brackets is what the key is held to, and is
         // shown smaller, for whoever wants it.
@@ -322,10 +322,10 @@ private struct CredentialCard: View {
 
     private var title: String {
         guard isForTunnel else {
-            return "Sign In to \(session.computer.displayName)"
+            return String(localized: "Sign In to \(session.computer.displayName)")
         }
         let server = session.computer.ssh.host.trimmingCharacters(in: .whitespaces)
-        return server.isEmpty ? "Sign In to the Secure Tunnel" : "Sign In to \(server)"
+        return server.isEmpty ? String(localized: "Sign In to the Secure Tunnel") : String(localized: "Sign In to \(server)")
     }
 
     var body: some View {

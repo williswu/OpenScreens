@@ -8,21 +8,25 @@
 
 /* Begin PBXBuildFile section */
 		055BCA920FB31C33DCD7C48F /* OpenScreensApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E7349B5B05A9A64AABCEBCF /* OpenScreensApp.swift */; };
+		0888CFC5B8A06442B9BDFBAE /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 93BE105A91D0B8EA596D1134 /* Localizable.xcstrings */; };
 		1135A02A79006ADA057D51C9 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = DFBFEF18A160FF6EB209740A /* PrivacyInfo.xcprivacy */; };
 		122D16FCC4730D4F758C39A2 /* ConnectIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEC6DFC7177B27E13751098A /* ConnectIntent.swift */; };
 		18451E96E6328CCD5664589F /* OpenScreensUI in Frameworks */ = {isa = PBXBuildFile; productRef = 1D356AC75D4B187F24937B11 /* OpenScreensUI */; };
 		33C31112E4BF4D10A0EB1D18 /* OpenScreensUI in Frameworks */ = {isa = PBXBuildFile; productRef = 6CBFB62E94001AE5A77A8AB6 /* OpenScreensUI */; };
 		36B09FB48D0A989126A51747 /* SessionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B38BF83644E851B10DD4C16D /* SessionUITests.swift */; };
 		394B63C54EEE3765928C7674 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9D1B1FE9A421BC617637517E /* Assets.xcassets */; };
+		4786E98DFAEBC03D2BB2755A /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 4CEE4EDC3B2CC15B682F8DD3 /* InfoPlist.strings */; };
 		5484314CABCE1FAF180A0AE4 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 3A4A0E4A161C3C6B6A920730 /* AppIcon.icon */; };
 		7E40CB226B3C815E24C84280 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 3A4A0E4A161C3C6B6A920730 /* AppIcon.icon */; };
 		8E8F7CE4701B4D06C02EABCE /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = DFBFEF18A160FF6EB209740A /* PrivacyInfo.xcprivacy */; };
 		928EDC606268DA95EB82703A /* OpenScreensApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5667D7A07CC8C4897DA52F09 /* OpenScreensApp.swift */; };
+		9EFE1798ADCC729B868069E3 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 93BE105A91D0B8EA596D1134 /* Localizable.xcstrings */; };
 		A203453761CD80B71EB414DA /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9D1B1FE9A421BC617637517E /* Assets.xcassets */; };
 		B399BC05D35C0DE1EB1C8801 /* ConnectIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEC6DFC7177B27E13751098A /* ConnectIntent.swift */; };
 		C2C400E1AE6EDE5DAFB0E731 /* RFBTestServer in Frameworks */ = {isa = PBXBuildFile; productRef = A88694B4833703268CD9139F /* RFBTestServer */; };
 		CB9C169741A88B535A5C01F1 /* OpenScreensCore in Frameworks */ = {isa = PBXBuildFile; productRef = EAEF0BF6A02CC4E68BB2097E /* OpenScreensCore */; };
 		DD4FF19E6D178AB96AE066A5 /* OpenScreensCore in Frameworks */ = {isa = PBXBuildFile; productRef = 884B9F3B2A26D3803168967C /* OpenScreensCore */; };
+		DEE0909F3DE8958DA805BD69 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = D9DC7B207016068525933021 /* InfoPlist.strings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -38,10 +42,12 @@
 /* Begin PBXFileReference section */
 		09FFA95AEF8BCFF5C17022BD /* OpenScreens.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OpenScreens.entitlements; sourceTree = "<group>"; };
 		3A4A0E4A161C3C6B6A920730 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+		4CEE4EDC3B2CC15B682F8DD3 /* InfoPlist.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		53AA2E1792258B059AFA1E10 /* OpenScreensKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = OpenScreensKit; path = Packages/OpenScreensKit; sourceTree = SOURCE_ROOT; };
 		5667D7A07CC8C4897DA52F09 /* OpenScreensApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenScreensApp.swift; sourceTree = "<group>"; };
 		5C1C9DF7AEE4CB77B07FD7CA /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		75CD210FDF59A5BDC4D63C89 /* OpenScreens.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OpenScreens.entitlements; sourceTree = "<group>"; };
+		93BE105A91D0B8EA596D1134 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		9435DCF3227A4B7B8F8D2DB7 /* OpenScreens.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenScreens.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		98E870A4338DEB424CCC0C5E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		9D1B1FE9A421BC617637517E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -49,6 +55,7 @@
 		A0937001AED5B5953955D719 /* OpenScreens iOS UITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = "OpenScreens iOS UITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		B38BF83644E851B10DD4C16D /* SessionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionUITests.swift; sourceTree = "<group>"; };
 		C745C133F3E103C9B3E9DC77 /* OpenScreens iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "OpenScreens iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		D9DC7B207016068525933021 /* InfoPlist.strings */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		DFBFEF18A160FF6EB209740A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		E2BF213BE8A90354C517D92D /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		EEC6DFC7177B27E13751098A /* ConnectIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectIntent.swift; sourceTree = "<group>"; };
@@ -99,6 +106,7 @@
 			isa = PBXGroup;
 			children = (
 				5C1C9DF7AEE4CB77B07FD7CA /* Info.plist */,
+				4CEE4EDC3B2CC15B682F8DD3 /* InfoPlist.strings */,
 				75CD210FDF59A5BDC4D63C89 /* OpenScreens.entitlements */,
 				9E7349B5B05A9A64AABCEBCF /* OpenScreensApp.swift */,
 			);
@@ -109,6 +117,7 @@
 			isa = PBXGroup;
 			children = (
 				98E870A4338DEB424CCC0C5E /* Info.plist */,
+				D9DC7B207016068525933021 /* InfoPlist.strings */,
 				09FFA95AEF8BCFF5C17022BD /* OpenScreens.entitlements */,
 				5667D7A07CC8C4897DA52F09 /* OpenScreensApp.swift */,
 			);
@@ -139,6 +148,7 @@
 				C488C9B681CEDB0859C420A3 /* Intents */,
 				3A4A0E4A161C3C6B6A920730 /* AppIcon.icon */,
 				9D1B1FE9A421BC617637517E /* Assets.xcassets */,
+				93BE105A91D0B8EA596D1134 /* Localizable.xcstrings */,
 				DFBFEF18A160FF6EB209740A /* PrivacyInfo.xcprivacy */,
 			);
 			path = Shared;
@@ -260,7 +270,7 @@
 						ProvisioningStyle = Automatic;
 					};
 					DFD5A882D62A986B4C60E02E = {
-						ProvisioningStyle = Automatic;
+						ProvisioningStyle = Manual;
 					};
 				};
 			};
@@ -270,6 +280,7 @@
 			knownRegions = (
 				Base,
 				en,
+				"zh-Hans",
 			);
 			mainGroup = 63CCCA18B9F6B68095023D77;
 			minimizedProjectReferenceProxies = 1;
@@ -295,6 +306,8 @@
 			files = (
 				5484314CABCE1FAF180A0AE4 /* AppIcon.icon in Resources */,
 				A203453761CD80B71EB414DA /* Assets.xcassets in Resources */,
+				DEE0909F3DE8958DA805BD69 /* InfoPlist.strings in Resources */,
+				0888CFC5B8A06442B9BDFBAE /* Localizable.xcstrings in Resources */,
 				1135A02A79006ADA057D51C9 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -305,6 +318,8 @@
 			files = (
 				7E40CB226B3C815E24C84280 /* AppIcon.icon in Resources */,
 				394B63C54EEE3765928C7674 /* Assets.xcassets in Resources */,
+				4786E98DFAEBC03D2BB2755A /* InfoPlist.strings in Resources */,
+				9EFE1798ADCC729B868069E3 /* Localizable.xcstrings in Resources */,
 				8E8F7CE4701B4D06C02EABCE /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -353,7 +368,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Apps/iOS/OpenScreens.entitlements;
-				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
 				INFOPLIST_FILE = Apps/iOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -361,6 +377,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(OPENSCREENS_BUNDLE_ID)";
 				PRODUCT_NAME = OpenScreens;
+				PROVISIONING_PROFILE_SPECIFIER = "HomePort CI Store";
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
@@ -522,7 +539,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Apps/iOS/OpenScreens.entitlements;
-				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_IDENTITY = "Apple Distribution";
+				CODE_SIGN_STYLE = Manual;
 				INFOPLIST_FILE = Apps/iOS/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -530,6 +548,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(OPENSCREENS_BUNDLE_ID)";
 				PRODUCT_NAME = OpenScreens;
+				PROVISIONING_PROFILE_SPECIFIER = "HomePort CI Store";
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;

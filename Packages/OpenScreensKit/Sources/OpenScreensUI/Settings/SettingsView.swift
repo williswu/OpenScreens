@@ -409,7 +409,7 @@ struct PrivacySettingsPane: View {
                 if !backups.isEmpty {
                     Menu("Restore an Automatic Backup") {
                         ForEach(backups) { backup in
-                            Button("\(backup.date.formatted(date: .abbreviated, time: .omitted)) — \(backup.computerCount) computers") {
+                            Button(String(localized: "\(backup.date.formatted(date: .abbreviated, time: .omitted)) — \(backup.computerCount) computers")) {
                                 restore(backup)
                             }
                         }
@@ -442,7 +442,7 @@ struct PrivacySettingsPane: View {
             do {
                 try model.library.importBackup(Data(contentsOf: url), strategy: .merge)
             } catch {
-                importError = "That file is not an OpenScreens library backup."
+                importError = String(localized: "That file is not an OpenScreens library backup.")
             }
         }
         .alert("Couldn't Import", isPresented: Binding(
@@ -472,11 +472,12 @@ struct PrivacySettingsPane: View {
 
     private var syncStatus: String {
         switch model.sync.status {
-        case .disabled: "Off"
-        case .unavailable: "iCloud is not available on this device"
-        case .syncing: "Syncing…"
+        case .disabled: String(localized: "Off")
+        case .unavailable: String(localized: "iCloud is not available on this device")
+        case .syncing: String(localized: "Syncing…")
         case .idle(let lastSync):
-            lastSync.map { "Synced \($0.formatted(.relative(presentation: .named)))" } ?? "Up to date"
+            lastSync.map { String(localized: "Synced \($0.formatted(.relative(presentation: .named)))") }
+                ?? String(localized: "Up to date")
         case .failed(let message): message
         }
     }
@@ -486,7 +487,7 @@ struct PrivacySettingsPane: View {
         do {
             try model.library.importBackup(data, strategy: .merge)
         } catch {
-            importError = "That backup could not be read."
+            importError = String(localized: "That backup could not be read.")
         }
     }
 }
@@ -516,7 +517,7 @@ struct AboutPane: View {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "1.0"
         let build = info?["CFBundleVersion"] as? String ?? "1"
-        return "Version \(short) (\(build))"
+        return String(localized: "Version \(short) (\(build))")
     }
 
     var body: some View {
@@ -524,7 +525,7 @@ struct AboutPane: View {
             Section {
                 VStack(spacing: 8) {
                     AppIconImage(size: 72)
-                    Text("OpenScreens")
+                    Text("HomePort")
                         .font(.title2.weight(.semibold))
                     Text(version)
                         .font(.callout)
@@ -563,7 +564,7 @@ struct AboutPane: View {
             } header: {
                 Text("Acknowledgements")
             } footer: {
-                Text("OpenScreens is released under the MIT License. It is an independent project and is not affiliated with Apple Inc. or any other remote-desktop vendor.")
+                Text("HomePort is based on OpenScreens (MIT License). It is an independent project and is not affiliated with Apple Inc. or any other remote-desktop vendor.")
             }
         }
         .formStyle(.grouped)

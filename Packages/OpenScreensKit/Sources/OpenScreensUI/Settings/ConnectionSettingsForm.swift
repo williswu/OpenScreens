@@ -178,7 +178,7 @@ struct ConnectionSettingsForm: View {
         } header: {
             Text("Keyboard")
         } footer: {
-            Text(keyboardInput.wrappedValue.explanation(for: kind) + " " + shortcutsFooter)
+            Text(String(localized: "\(keyboardInput.wrappedValue.explanation(for: kind)) \(shortcutsFooter)"))
         }
     }
 

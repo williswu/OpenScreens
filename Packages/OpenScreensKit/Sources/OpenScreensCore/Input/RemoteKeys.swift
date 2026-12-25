@@ -204,28 +204,28 @@ public enum SpecialKey: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .returnKey: "Return"
-        case .tab: "Tab"
-        case .space: "Space"
-        case .escape: "Escape"
-        case .delete: "Delete"
-        case .forwardDelete: "Forward Delete"
-        case .insert: "Insert"
-        case .home: "Home"
-        case .end: "End"
-        case .pageUp: "Page Up"
-        case .pageDown: "Page Down"
-        case .left: "Left Arrow"
-        case .right: "Right Arrow"
-        case .up: "Up Arrow"
-        case .down: "Down Arrow"
-        case .printScreen: "Print Screen"
-        case .scrollLock: "Scroll Lock"
-        case .pause: "Pause"
-        case .menu: "Menu"
-        case .capsLock: "Caps Lock"
+        case .returnKey: LocalizedStringResource("Return")
+        case .tab: LocalizedStringResource("Tab")
+        case .space: LocalizedStringResource("Space")
+        case .escape: LocalizedStringResource("Escape")
+        case .delete: LocalizedStringResource("Delete")
+        case .forwardDelete: LocalizedStringResource("Forward Delete")
+        case .insert: LocalizedStringResource("Insert")
+        case .home: LocalizedStringResource("Home")
+        case .end: LocalizedStringResource("End")
+        case .pageUp: LocalizedStringResource("Page Up")
+        case .pageDown: LocalizedStringResource("Page Down")
+        case .left: LocalizedStringResource("Left Arrow")
+        case .right: LocalizedStringResource("Right Arrow")
+        case .up: LocalizedStringResource("Up Arrow")
+        case .down: LocalizedStringResource("Down Arrow")
+        case .printScreen: LocalizedStringResource("Print Screen")
+        case .scrollLock: LocalizedStringResource("Scroll Lock")
+        case .pause: LocalizedStringResource("Pause")
+        case .menu: LocalizedStringResource("Menu")
+        case .capsLock: LocalizedStringResource("Caps Lock")
         }
     }
 
@@ -292,11 +292,11 @@ public enum RemoteKey: Codable, Hashable, Sendable {
         }
     }
 
-    public var title: String {
+    public var title: LocalizedStringResource {
         switch self {
-        case .character(let string): string.uppercased()
+        case .character(let string): LocalizedStringResource("\(string.uppercased())")
         case .special(let key): key.title
-        case .function(let number): "F\(number)"
+        case .function(let number): LocalizedStringResource("F\(number)")
         }
     }
 }
@@ -340,7 +340,7 @@ public struct RemoteShortcut: Identifiable, Codable, Hashable, Sendable {
         // The Mac's Delete key is what a PC keyboard calls Backspace.
         case .special(.delete): "Backspace"
         case .special(.escape): "Esc"
-        case .special(let special): special.title
+        case .special(let special): String(localized: special.title)
         default: key.glyph
         }
         parts.append(keyName)

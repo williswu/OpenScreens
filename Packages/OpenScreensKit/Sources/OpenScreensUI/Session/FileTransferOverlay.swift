@@ -212,7 +212,7 @@ struct FileFetchTarget: View {
         switch names.count {
         case 0: "Files"
         case 1: names[0]
-        default: "\(names[0]) and \(names.count - 1) more"
+        default: String(localized: "\(names[0]) and \(names.count - 1) more")
         }
     }
 }
@@ -345,25 +345,25 @@ private struct FileTransferRow: View {
             let done = ByteCountFormatter.string(fromByteCount: transfer.completedBytes, countStyle: .file)
             guard transfer.totalBytes > 0 else { return done }
             let total = ByteCountFormatter.string(fromByteCount: transfer.totalBytes, countStyle: .file)
-            return "\(done) of \(total)"
+            return String(localized: "\(done) of \(total)")
         case .completed:
             switch transfer.direction {
             case .upload:
                 if let folder = transfer.remoteFolder, !folder.isEmpty {
-                    return "Copied to \((folder as NSString).lastPathComponent) on the Mac"
+                    return String(localized: "Copied to \((folder as NSString).lastPathComponent) on the Mac")
                 }
-                return "Copied to the Mac"
+                return String(localized: "Copied to the Mac")
             case .download:
                 #if os(macOS)
                 return kept.isEmpty ? "Copied" : "In your Downloads folder"
                 #else
-                return "Ready to save"
+                return String(localized: "Ready to save")
                 #endif
             }
         case .failed(let message):
             return message
         case .cancelled:
-            return "Cancelled"
+            return String(localized: "Cancelled")
         }
     }
 }

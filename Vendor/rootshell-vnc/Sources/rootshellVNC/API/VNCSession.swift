@@ -2264,7 +2264,7 @@ public final class VNCSession {
             logger.info("Apple media UDP started on local port \(localPort)")
 
         case .appleMediaUnavailable(let reason):
-            fallBackToStandard(reason: reason)
+            fallBackToStandard(reason: String(localized: "\(reason) The session will continue in Standard mode.", bundle: .module))
 
         case .appleMediaControlRecord:
             break
@@ -3880,7 +3880,7 @@ public final class VNCSession {
         // repeated "Connection interrupted".
         guard consecutiveMediaBootstrapReconnects
                 < Self.maximumConsecutiveMediaBootstrapReconnects else {
-            if !fallBackToStandard(reason: "video could not start (\(reason))") {
+            if !fallBackToStandard(reason: String(localized: "video could not start (\(reason))", bundle: .module)) {
                 failAfterMediaBootstrapExhausted(reason: reason)
             }
             return
@@ -3893,7 +3893,7 @@ public final class VNCSession {
                let self,
                self.transportSession === transport,
                self.fallBackToStandard(
-                   reason: "network below High Performance's bandwidth floor") {
+                   reason: String(localized: "network below High Performance's bandwidth floor", bundle: .module)) {
                 return
             }
             self?.retryMediaBootstrap(

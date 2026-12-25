@@ -343,7 +343,7 @@ public final class CloudSyncEngine {
                 desired: desired, cloud: cloud, schemaVersion: Self.schemaVersion, now: now)
         } catch {
             return .failed(
-                "The library could not be prepared for iCloud: \(error.localizedDescription)")
+                String(localized: "The library could not be prepared for iCloud: \(error.localizedDescription)"))
         }
         if case .keyCount? = plan.violation(of: limits) {
             // Out of keys. The deletion of something iCloud does not hold has
@@ -388,36 +388,33 @@ public final class CloudSyncEngine {
 
     // MARK: - Messages
 
-    private static let quotaMessage =
-        "iCloud has no room left for the OpenScreens library, so recent changes were not "
-        + "uploaded. Nothing on this device was changed."
+    private static let quotaMessage = String(
+        localized: "iCloud has no room left for the OpenScreens library, so recent changes were not uploaded. Nothing on this device was changed.")
 
-    private static let newerVersionMessage =
-        "The library in iCloud was saved by a newer version of OpenScreens. Update OpenScreens "
-        + "on this device to keep it in sync."
+    private static let newerVersionMessage = String(
+        localized: "The library in iCloud was saved by a newer version of OpenScreens. Update OpenScreens on this device to keep it in sync.")
 
     private static func describe(
         _ violation: CloudLimitViolation,
         in document: LibraryDocument
     ) -> String {
-        let reassurance = "Nothing was uploaded, and nothing on this device was changed."
+        let reassurance = String(localized: "Nothing was uploaded, and nothing on this device was changed.")
         switch violation {
         case .keyCount(let needed, let limit):
-            return "The library is too large to sync with iCloud: its computers, groups and "
-                + "recent deletions need \(needed) entries, and iCloud allows \(limit). "
-                + reassurance
+            return String(
+                localized: "The library is too large to sync with iCloud: its computers, groups and recent deletions need \(needed) entries, and iCloud allows \(limit). \(reassurance)")
         case .totalBytes(let needed, let limit):
-            return "The library is too large to sync with iCloud: it needs "
-                + "\(kilobytes(needed)), and iCloud allows \(kilobytes(limit)). " + reassurance
+            return String(
+                localized: "The library is too large to sync with iCloud: it needs \(kilobytes(needed)), and iCloud allows \(kilobytes(limit)). \(reassurance)")
         case .valueBytes(let key, let size, let limit):
             let name: String? = switch key {
             case .computer(let id): document.computers.first { $0.id == id }?.displayName
             case .group(let id): document.groups.first { $0.id == id }?.name
             case .metadata, .tombstone: nil
             }
-            let subject = name.map { "“\($0)”" } ?? "One item"
-            return "\(subject) is too large to sync with iCloud: it needs \(kilobytes(size)), "
-                + "and iCloud allows \(kilobytes(limit)) per item. " + reassurance
+            let subject = name.map { "“\($0)”" } ?? String(localized: "One item")
+            return String(
+                localized: "\(subject) is too large to sync with iCloud: it needs \(kilobytes(size)), and iCloud allows \(kilobytes(limit)) per item. \(reassurance)")
         }
     }
 

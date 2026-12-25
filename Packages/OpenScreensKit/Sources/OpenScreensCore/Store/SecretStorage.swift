@@ -24,7 +24,7 @@ public struct SecretStorageError: LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         let message = SecCopyErrorMessageString(status, nil) as String?
-        return "Keychain error \(status)" + (message.map { ": \($0)" } ?? "")
+        return String(localized: "Keychain error \(status)") + (message.map { ": \($0)" } ?? "")
     }
 }
 
