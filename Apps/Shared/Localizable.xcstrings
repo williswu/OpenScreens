@@ -78,6 +78,17 @@
       },
       "extractionState": "manual"
     },
+    "Acknowledgements": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开源致谢"
+          }
+        }
+      }
+    },
     "Actual Size": {
       "localizations": {
         "zh-Hans": {
@@ -143,6 +154,17 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Auto-Match Mac Resolution Over SSH": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标准模式下通过 SSH 自动匹配 Mac 分辨率"
+          }
+        }
+      }
     },
     "Automatic": {
       "localizations": {
@@ -749,6 +771,26 @@
       },
       "extractionState": "manual"
     },
+    "HomePort": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort"
+          }
+        }
+      }
+    },
+    "HomePort is based on OpenScreens (MIT License). It is an independent project and is not affiliated with Apple Inc. or any other remote-desktop vendor.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HomePort 基于 OpenScreens（MIT 许可证）构建。它是独立项目，与 Apple Inc. 或任何其他远程桌面厂商无关。"
+          }
+        }
+      }
+    },
     "In your library": {
       "localizations": {
         "zh-Hans": {
@@ -770,6 +812,17 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Install displayplacer on the remote Mac (brew install displayplacer) to auto-match screen resolution in Standard mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在远程 Mac 上安装 displayplacer（brew install displayplacer），以便在标准模式下自动匹配屏幕分辨率。"
+          }
+        }
+      }
     },
     "Installing OpenScreens \\(release.version)": {
       "localizations": {
@@ -1431,6 +1484,28 @@
       },
       "extractionState": "manual"
     },
+    "Prefer High Performance Over WAN & Cellular": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外网与蜂窝网络优先保持高性能"
+          }
+        }
+      }
+    },
+    "Prefer High Performance Over WAN & Cellular keeps virtual-display full screen active over Tailscale and 5G instead of downgrading below 20 Mbps. Auto-Match Mac Resolution Over SSH uses displayplacer on the remote Mac in Standard mode and restores the original resolution on disconnect.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「外网与蜂窝网络优先保持高性能」可在 Tailscale 或 5G/外网环境下保持虚拟显示器全屏铺满，避免低于 20 Mbps 时过早降级。「通过 SSH 自动匹配 Mac 分辨率」可在标准模式下借助远程 Mac 上的 displayplacer 自动匹配当前屏幕比例，并在断开后恢复原分辨率。"
+          }
+        }
+      }
+    },
     "Preparing OpenScreens \\(release.version)": {
       "localizations": {
         "zh-Hans": {
@@ -1452,6 +1527,17 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Privacy Policy": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私政策"
+          }
+        }
+      }
     },
     "PuTTY key files are not supported. Export the key from PuTTYgen in OpenSSH format and try again.": {
       "localizations": {
@@ -1562,6 +1648,17 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Report a Problem": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "问题反馈"
+          }
+        }
+      }
     },
     "Return": {
       "localizations": {
@@ -1739,6 +1836,17 @@
       },
       "extractionState": "manual"
     },
+    "Source Code on GitHub": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub 开源代码 (MIT)"
+          }
+        }
+      }
+    },
     "Space": {
       "localizations": {
         "zh-Hans": {
@@ -1782,6 +1890,17 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Support & FAQ": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "技术支持与常见问题"
+          }
+        }
+      }
     },
     "Synced \\($0.formatted(.relative(presentation: .named)))": {
       "localizations": {
@@ -2750,81 +2869,6 @@
         }
       },
       "extractionState": "manual"
-    },
-    "HomePort": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "HomePort"
-          }
-        }
-      }
-    },
-    "HomePort is based on OpenScreens (MIT License). It is an independent project and is not affiliated with Apple Inc. or any other remote-desktop vendor.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "HomePort 基于 OpenScreens（MIT 许可证）构建。它是独立项目，与 Apple Inc. 或任何其他远程桌面厂商无关。"
-          }
-        }
-      }
-    },
-    "Support & FAQ": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "技术支持与常见问题"
-          }
-        }
-      }
-    },
-    "Privacy Policy": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "隐私政策"
-          }
-        }
-      }
-    },
-    "Report a Problem": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "问题反馈"
-          }
-        }
-      }
-    },
-    "Source Code on GitHub": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GitHub 开源代码 (MIT)"
-          }
-        }
-      }
-    },
-    "Acknowledgements": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开源致谢"
-          }
-        }
-      }
     }
   },
   "version": "1.0"

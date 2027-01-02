@@ -494,7 +494,7 @@ final class SSHChannelStream: Sendable {
         return SSHError.isClosure(error) ? .closed : .failed(SSHError.describe(error))
     }
 
-    // MARK: Subsystems
+    // MARK: Subsystems & exec
 
     /// Asks the server to run `name` on this channel and waits for its answer.
     func requestSubsystem(_ name: String, timeout: TimeAmount) async throws {
@@ -519,6 +519,30 @@ final class SSHChannelStream: Sendable {
             throw SSHError.translatingChannelFailure(error)
         }
     }
+
+    /// Asks the server to execute `command` on this session channel (RFC 4254 §6.5).
+    func requestExec(_ command: String, timeout: TimeAmount) async throws {
+        let channel = self.channel
+        let gate = self.gate
+        let answered: EventLoopFuture<Void> = channel.eventLoop.flatSubmit {
+            let answered = channel.eventLoop.makePromise(of: Void.self)
+            gate.value.perform {
+                do {
+                    let handler = try channel.pipeline.syncOperations.handler(
+                        type: SSHChannelStreamHandler.self)
+                    handler.requestExec(command).cascade(to: answered)
+                } catch {
+                    answered.fail(error)
+                }
+            }
+            return answered.futureResult
+        }
+        do {
+            try await answered.value(orTimeoutAfter: timeout) { _ in }
+        } catch {
+            throw SSHError.translatingChannelFailure(error)
+        }
+    }
 }
 
 // MARK: - Channel handler
@@ -529,10 +553,15 @@ final class SSHChannelStream: Sendable {
 final class SSHChannelStreamHandler: ChannelInboundHandler {
     typealias InboundIn = SSHChannelData
 
+    private enum PendingRequestKind {
+        case subsystem(String)
+        case exec
+    }
+
     let stream: SSHChannelStream
     private var context: ChannelHandlerContext?
-    /// The subsystem request the server has not answered yet.
-    private var pendingRequest: (subsystem: String, answered: EventLoopPromise<Void>)?
+    /// The subsystem or exec request the server has not answered yet.
+    private var pendingRequest: (kind: PendingRequestKind, answered: EventLoopPromise<Void>)?
 
     init(stream: SSHChannelStream) {
         self.stream = stream
@@ -578,7 +607,12 @@ final class SSHChannelStreamHandler: ChannelInboundHandler {
             pendingRequest = nil
         case is ChannelFailureEvent:
             if let pendingRequest {
-                pendingRequest.answered.fail(SSHError.subsystemUnavailable(pendingRequest.subsystem))
+                switch pendingRequest.kind {
+                case .subsystem(let name):
+                    pendingRequest.answered.fail(SSHError.subsystemUnavailable(name))
+                case .exec:
+                    pendingRequest.answered.fail(SSHError.channelOpenRefused("The server refused to execute the command."))
+                }
             }
             pendingRequest = nil
         default:
@@ -605,7 +639,7 @@ final class SSHChannelStreamHandler: ChannelInboundHandler {
             return stream.channel.eventLoop.makeFailedFuture(SSHError.closed)
         }
         let answered = context.eventLoop.makePromise(of: Void.self)
-        pendingRequest = (name, answered)
+        pendingRequest = (.subsystem(name), answered)
 
         // The request may not even leave, for instance on a channel that is
         // closing; then no answer will come and the failure is the answer.
@@ -615,6 +649,25 @@ final class SSHChannelStreamHandler: ChannelInboundHandler {
             self.pendingRequest = nil
         }
         let request = SSHChannelRequestEvent.SubsystemRequest(subsystem: name, wantReply: true)
+        context.triggerUserOutboundEvent(request, promise: sent)
+        return answered.futureResult
+    }
+
+    /// Sends an `exec` channel request (RFC 4254 §6.5). The future
+    /// completes when the server accepts or refuses it.
+    func requestExec(_ command: String) -> EventLoopFuture<Void> {
+        guard let context, pendingRequest == nil else {
+            return stream.channel.eventLoop.makeFailedFuture(SSHError.closed)
+        }
+        let answered = context.eventLoop.makePromise(of: Void.self)
+        pendingRequest = (.exec, answered)
+
+        let sent = context.eventLoop.makePromise(of: Void.self)
+        sent.futureResult.assumeIsolated().whenFailure { error in
+            self.pendingRequest?.answered.fail(error)
+            self.pendingRequest = nil
+        }
+        let request = SSHChannelRequestEvent.ExecRequest(command: command, wantReply: true)
         context.triggerUserOutboundEvent(request, promise: sent)
         return answered.futureResult
     }

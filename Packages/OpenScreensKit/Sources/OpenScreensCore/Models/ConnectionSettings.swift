@@ -61,6 +61,13 @@ public struct ConnectionSettings: Codable, Hashable, Sendable {
     public var reconnectAutomatically: Bool
     /// Fall back to Standard when High Performance cannot be established.
     public var fallBackToStandard: Bool
+    /// Keep High Performance active over cellular and lower-bandwidth WAN links
+    /// (such as Tailscale) instead of downgrading to Standard below 20 Mbps.
+    public var preferHighPerformanceOverWAN: Bool
+    /// When connected to a Mac in Standard mode with Fit This Display, use SSH
+    /// to match the Mac's display resolution to this device and restore it on
+    /// disconnect.
+    public var syncMacDisplayResolutionViaSSH: Bool
 
     public init(
         quality: QualityMode = .highPerformance,
@@ -88,7 +95,9 @@ public struct ConnectionSettings: Codable, Hashable, Sendable {
         lockOnDisconnect: Bool = false,
         offerPasswordAtLoginWindow: Bool = true,
         reconnectAutomatically: Bool = true,
-        fallBackToStandard: Bool = true
+        fallBackToStandard: Bool = true,
+        preferHighPerformanceOverWAN: Bool = false,
+        syncMacDisplayResolutionViaSSH: Bool = false
     ) {
         self.quality = quality
         self.resolution = resolution
@@ -116,6 +125,8 @@ public struct ConnectionSettings: Codable, Hashable, Sendable {
         self.offerPasswordAtLoginWindow = offerPasswordAtLoginWindow
         self.reconnectAutomatically = reconnectAutomatically
         self.fallBackToStandard = fallBackToStandard
+        self.preferHighPerformanceOverWAN = preferHighPerformanceOverWAN
+        self.syncMacDisplayResolutionViaSSH = syncMacDisplayResolutionViaSSH
     }
 
     public init(from decoder: any Decoder) throws {
@@ -156,6 +167,8 @@ public struct ConnectionSettings: Codable, Hashable, Sendable {
         offerPasswordAtLoginWindow = try c.decodeIfPresent(Bool.self, forKey: .offerPasswordAtLoginWindow) ?? d.offerPasswordAtLoginWindow
         reconnectAutomatically = try c.decodeIfPresent(Bool.self, forKey: .reconnectAutomatically) ?? d.reconnectAutomatically
         fallBackToStandard = try c.decodeIfPresent(Bool.self, forKey: .fallBackToStandard) ?? d.fallBackToStandard
+        preferHighPerformanceOverWAN = try c.decodeIfPresent(Bool.self, forKey: .preferHighPerformanceOverWAN) ?? d.preferHighPerformanceOverWAN
+        syncMacDisplayResolutionViaSSH = try c.decodeIfPresent(Bool.self, forKey: .syncMacDisplayResolutionViaSSH) ?? d.syncMacDisplayResolutionViaSSH
     }
 
     /// The smallest desktop, in points, to ask a Mac for when the desktop

@@ -42,7 +42,7 @@ struct ConnectionSettingsForm: View {
                         Text(mode.title).tag(mode)
                     }
                 }
-                .disabled(!isHighPerformance)
+                .disabled(!isHighPerformance && !settings.syncMacDisplayResolutionViaSSH)
 
                 if isHighPerformance, settings.resolution == .matchWindow {
                     Toggle(isOn: $settings.moreSpace) {
@@ -103,7 +103,9 @@ struct ConnectionSettingsForm: View {
         .onChange(of: settings.quality) { _, quality in
             // Keep dependent options valid for the chosen mode.
             if kind.isApple, quality != .highPerformance {
-                settings.resolution = .remote
+                if !settings.syncMacDisplayResolutionViaSSH {
+                    settings.resolution = .remote
+                }
                 if settings.displays == .twoVirtual {
                     settings.displays = .single
                 }
@@ -221,11 +223,27 @@ struct ConnectionSettingsForm: View {
     }
 
     private var reliabilitySection: some View {
-        Section("Reliability") {
+        Section {
             Toggle("Reconnect Automatically", isOn: $settings.reconnectAutomatically)
             if kind.isApple {
                 Toggle("Fall Back to Standard If Needed", isOn: $settings.fallBackToStandard)
                     .disabled(!isHighPerformance)
+                Toggle("Prefer High Performance Over WAN & Cellular", isOn: $settings.preferHighPerformanceOverWAN)
+                    .disabled(!isHighPerformance)
+                Toggle("Auto-Match Mac Resolution Over SSH", isOn: $settings.syncMacDisplayResolutionViaSSH)
+                    .onChange(of: settings.syncMacDisplayResolutionViaSSH) { _, enabled in
+                        if enabled, settings.resolution != .matchWindow {
+                            settings.resolution = .matchWindow
+                        } else if !enabled, !isHighPerformance {
+                            settings.resolution = .remote
+                        }
+                    }
+            }
+        } header: {
+            Text("Reliability")
+        } footer: {
+            if kind.isApple {
+                Text("Prefer High Performance Over WAN & Cellular keeps virtual-display full screen active over Tailscale and 5G instead of downgrading below 20 Mbps. Auto-Match Mac Resolution Over SSH uses displayplacer on the remote Mac in Standard mode and restores the original resolution on disconnect.")
             }
         }
     }

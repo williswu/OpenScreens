@@ -361,6 +361,47 @@ public final class SSHClient: Sendable {
         }
     }
 
+    /// Runs a single command on the remote server and returns its standard
+    /// output (up to `maxOutputBytes`).
+    public func execute(
+        _ command: String,
+        timeout: Duration = .seconds(10),
+        maxOutputBytes: Int = 64 * 1024
+    ) async throws -> String {
+        let stream = try await openChannel(.session)
+        let commandTimeout = max(TimeAmount(timeout), .seconds(1))
+        defer { stream.close() }
+        try await stream.requestExec(command, timeout: commandTimeout)
+
+        return try await withThrowingTaskGroup(of: String.self) { group in
+            group.addTask {
+                var output = Data()
+                while output.count < maxOutputBytes {
+                    do {
+                        let remaining = maxOutputBytes - output.count
+                        let chunk = try await stream.read(upTo: min(8192, remaining))
+                        output.append(chunk.makeData())
+                    } catch SSHChannelStreamError.closed {
+                        break
+                    } catch SSHChannelStreamError.failed(let reason) {
+                        throw SSHError.connectionFailed(reason)
+                    }
+                }
+                return String(decoding: output, as: UTF8.self)
+            }
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                stream.close()
+                throw SSHError.timeout
+            }
+            guard let result = try await group.next() else {
+                throw SSHError.closed
+            }
+            group.cancelAll()
+            return result
+        }
+    }
+
     func openForwardingChannel(toHost host: String, port: Int) async throws -> SSHChannelStream {
         guard !host.isEmpty, (1...65535).contains(port) else {
             throw SSHError.channelOpenRefused("“\(host):\(port)” is not a valid destination.")

@@ -376,6 +376,10 @@ public struct VNCConfiguration: Sendable {
     /// the session will negotiate hardware-accelerated video streaming.
     public var enableHighPerformanceMode: Bool
 
+    /// Whether to keep High Performance mode over cellular and lower-bandwidth
+    /// WAN links (such as Tailscale) instead of downgrading below 20 Mbps.
+    public var preferHighPerformanceOverWAN: Bool
+
     /// Target frame rate for framebuffer update requests.
     ///
     /// The session will request incremental updates at approximately this rate.
@@ -408,6 +412,7 @@ public struct VNCConfiguration: Sendable {
         preferredPixelFormat: PixelFormat? = nil,
         preferredEncodings: [Encoding] = [.copyRect, .raw],
         enableHighPerformanceMode: Bool = true,
+        preferHighPerformanceOverWAN: Bool = false,
         videoQualityMode: VideoQualityMode = .adaptive,
         displaySizingMode: DisplaySizingMode = .matchClient,
         displayCount: Int = 1,
@@ -428,6 +433,7 @@ public struct VNCConfiguration: Sendable {
         self.preferredPixelFormat = preferredPixelFormat
         self.preferredEncodings = preferredEncodings
         self.enableHighPerformanceMode = enableHighPerformanceMode
+        self.preferHighPerformanceOverWAN = preferHighPerformanceOverWAN
         // Property observers do not run during init; apply the custom-
         // transport clamp here so every later derivation sees the final mode.
         let videoQualityMode = transportProvider != nil

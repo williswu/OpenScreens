@@ -3981,6 +3981,8 @@ public final class VNCSession {
             virtualDisplayName: configuration.virtualDisplayName,
             appleMediaTilesPerFrameOverride:
                 appleMediaTilesPerFrameOverride,
+            relaxAppleMediaBandwidthFloor:
+                configuration.preferHighPerformanceOverWAN,
             serverRendersCursor: cursorRendering == .server,
             connection: customConnection,
             datagramProvider: configuration.datagramProvider,

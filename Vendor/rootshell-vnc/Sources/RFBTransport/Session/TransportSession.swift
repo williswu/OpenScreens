@@ -517,6 +517,9 @@ public actor TransportSession {
     /// client then advertises no cursor pseudo-encoding, so every list this
     /// session builds has to leave them out too, not just the configured one.
     private let serverRendersCursor: Bool
+    /// When true, cellular bearers do not automatically fall below the High
+    /// Performance floor and the bandwidth threshold is relaxed for WAN/VPN paths.
+    private let relaxAppleMediaBandwidthFloor: Bool
     /// Last DisplayInfo2 session state emitted to the UI layer. Apple can send
     /// this metadata with every layout/control refresh, so suppress identical
     /// events at the transport boundary.
@@ -914,6 +917,7 @@ public actor TransportSession {
         requestsVirtualDisplays: Bool = false,
         virtualDisplayName: String = "rootshell Virtual Display",
         appleMediaTilesPerFrameOverride: UInt64? = nil,
+        relaxAppleMediaBandwidthFloor: Bool = false,
         serverRendersCursor: Bool = false,
         connection: (any RFBConnection)? = nil,
         datagramProvider: AppleMediaDatagramProvider? = nil,
@@ -945,6 +949,7 @@ public actor TransportSession {
         self.rateControlEnabled = !preferFullQualityVideo
             && environment["ROOTSHELL_VNC_DISABLE_RATE_CONTROL"] != "1"
         self.usesCustomTransport = connection != nil
+        self.relaxAppleMediaBandwidthFloor = relaxAppleMediaBandwidthFloor
         self.datagramProvider = datagramProvider
         self.tcp = connection ?? TCPConnection(host: host, port: port)
         // Suppress the cursor shape encodings once, here, before anything is
@@ -6069,14 +6074,33 @@ public actor TransportSession {
     }
 
     /// The Mac's High Performance encoder does not target below about 20 Mbps.
-    private static let appleMediaHighPerformanceFloorBps: Double = 20_000_000
+    public static let appleMediaHighPerformanceFloorBps: Double = 20_000_000
+
+    /// Relaxed floor used when the user opts to keep High Performance active
+    /// over WAN / cellular links (such as Tailscale).
+    public static let appleMediaRelaxedHighPerformanceFloorBps: Double = 5_000_000
+
+    /// Evaluates whether the path should give up on High Performance retries
+    /// based on bearer class and measured receive bandwidth.
+    public static func isAppleMediaPathBelowFloor(
+        isCellular: Bool,
+        estimateBps: Double,
+        relaxed: Bool
+    ) -> Bool {
+        if !relaxed, isCellular { return true }
+        let floor = relaxed
+            ? appleMediaRelaxedHighPerformanceFloorBps
+            : appleMediaHighPerformanceFloorBps
+        return estimateBps > 0 && estimateBps < floor
+    }
 
     /// Whether this path likely cannot carry the High Performance floor: a
     /// cellular bearer, or a measured packet-train rate under it.
     public var appleMediaPathBelowHighPerformanceFloor: Bool {
-        if appleMediaNetworkProfile.radioClass != .none { return true }
-        let estimate = appleMediaReceiveBandwidthEstimator.estimateBps
-        return estimate > 0 && estimate < Self.appleMediaHighPerformanceFloorBps
+        Self.isAppleMediaPathBelowFloor(
+            isCellular: appleMediaNetworkProfile.radioClass != .none,
+            estimateBps: appleMediaReceiveBandwidthEstimator.estimateBps,
+            relaxed: relaxAppleMediaBandwidthFloor)
     }
 
     /// Unrepaired-loss windows: two consecutive 5 s windows of at least 200

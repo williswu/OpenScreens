@@ -136,10 +136,20 @@ public final class RemoteSession: Identifiable {
     private var hasEnded = false
     private var isStarting = false
 
+    /// Non-fatal status note from SSH Mac display resolution sync (for example,
+    /// when `displayplacer` is not installed on the remote Mac).
+    public private(set) var displaySyncNotice: String?
+
     @ObservationIgnored private var connectTask: Task<Void, Never>?
     @ObservationIgnored private var connectAttempt = 0
     @ObservationIgnored private var observationTask: Task<Void, Never>?
+    @ObservationIgnored private var qualityModeObservationTask: Task<Void, Never>?
     @ObservationIgnored private var statisticsTask: Task<Void, Never>?
+    @ObservationIgnored private var macDisplaySyncTask: Task<Void, Never>?
+    @ObservationIgnored private var macDisplayRestoreSnapshot: MacDisplayResolutionSync.Snapshot?
+    @ObservationIgnored private var macDisplayRestoreEndpoint: (host: String, port: Int, username: String, credential: SSHCredential)?
+    @ObservationIgnored private var lastSyncedMacTargetSize: CGSize = .zero
+    @ObservationIgnored private var activeScreenSharingPassword: String?
     @ObservationIgnored private var pendingCredentials: (username: String?, password: String, remember: Bool)?
     /// What the user typed when asked to sign in to the SSH server.
     @ObservationIgnored private var enteredTunnelCredentials: (username: String, password: String, remember: Bool)?
@@ -373,6 +383,7 @@ public final class RemoteSession: Identifiable {
         attemptEndedWhileAsking = nil
         didRunConnectActions = false
         pendingCredentials = (username, password, remember)
+        activeScreenSharingPassword = password.isEmpty ? nil : password
 
         var configuration = sessionConfiguration()
         let tunnelFailure = TunnelFailure()
@@ -780,6 +791,11 @@ public final class RemoteSession: Identifiable {
         hasEnded = true
         answerHostKey(trust: false)
         connectTask?.cancel()
+        qualityModeObservationTask?.cancel()
+        qualityModeObservationTask = nil
+        macDisplaySyncTask?.cancel()
+        macDisplaySyncTask = nil
+        restoreMacDisplayResolutionViaSSHIfNeeded()
         statisticsTask?.cancel()
         statisticsTask = nil
         clipboard.invalidate()
@@ -806,6 +822,15 @@ public final class RemoteSession: Identifiable {
             for await state in Observations({ engine.connectionState }) {
                 guard let self else { return }
                 self.engineStateChanged(state)
+            }
+        }
+        qualityModeObservationTask = Task { [weak self] in
+            guard let engine = self?.engine else { return }
+            for await isHighPerf in Observations({ engine.isHighPerformanceMode }) {
+                guard let self else { return }
+                if !isHighPerf, self.isConnected {
+                    self.syncMacDisplayResolutionViaSSHIfNeeded()
+                }
             }
         }
     }
@@ -863,6 +888,7 @@ public final class RemoteSession: Identifiable {
                 }
             }
         }
+        syncMacDisplayResolutionViaSSHIfNeeded()
     }
 
     // MARK: - Settings that change a live connection
@@ -886,9 +912,10 @@ public final class RemoteSession: Identifiable {
         engine.videoBandRenderer.setBrightnessGain(newSettings.brightnessBoost)
         engine.secondaryVideoBandRenderer.setBrightnessGain(newSettings.brightnessBoost)
 
-        // A Mac makes its client-sized display as part of the handshake. A
-        // VNC server is simply asked for another size.
+        // A Mac makes its client-sized display as part of the handshake in High
+        // Performance mode. Standard mode with SSH display sync resizes in place.
         let resizesInPlace = !computer.kind.isApple
+            || (newSettings.quality != .highPerformance && newSettings.syncMacDisplayResolutionViaSSH)
         let needsReconnect = newSettings.quality != old.quality
             || (newSettings.resolution != old.resolution && !resizesInPlace)
             || newSettings.displays != old.displays
@@ -897,7 +924,12 @@ public final class RemoteSession: Identifiable {
             || newSettings.remoteAudio != old.remoteAudio
             || newSettings.syncVideoToAudio != old.syncVideoToAudio
             || newSettings.frameRate != old.frameRate
+            || (newSettings.preferHighPerformanceOverWAN != old.preferHighPerformanceOverWAN
+                && newSettings.quality == .highPerformance)
         if needsReconnect, isConnected {
+            if !newSettings.syncMacDisplayResolutionViaSSH || newSettings.resolution != .matchWindow {
+                restoreMacDisplayResolutionViaSSHIfNeeded()
+            }
             var configuration = sessionConfiguration()
             // The tunnel, if there is one, carries the new connection too.
             configuration.transportProvider = engine.configuration.transportProvider
@@ -913,9 +945,18 @@ public final class RemoteSession: Identifiable {
             if resizesInPlace, newSettings.resolution != old.resolution {
                 if newSettings.resolution == .matchWindow {
                     requestDisplaySize()
-                } else if let size = desktopSizeAtConnect {
+                } else if !computer.kind.isApple, let size = desktopSizeAtConnect {
                     // Back to what the desktop was before it was fitted.
                     engine.requestStandardDesktopSize(size)
+                } else if computer.kind.isApple {
+                    restoreMacDisplayResolutionViaSSHIfNeeded()
+                }
+            }
+            if newSettings.syncMacDisplayResolutionViaSSH != old.syncMacDisplayResolutionViaSSH {
+                if newSettings.syncMacDisplayResolutionViaSSH {
+                    syncMacDisplayResolutionViaSSHIfNeeded()
+                } else {
+                    restoreMacDisplayResolutionViaSSHIfNeeded()
                 }
             }
         }
@@ -968,6 +1009,151 @@ public final class RemoteSession: Identifiable {
         engine.updateRemoteDisplaySize(viewSize: room, displayScale: lastDisplayScale)
         checkDesktopSize(for: room, minimum: minimum)
         requestStandardDesktopSize()
+        syncMacDisplayResolutionViaSSHIfNeeded()
+    }
+
+    // MARK: - SSH Mac display resolution sync
+
+    /// Resolves SSH target host, port, username, and credential for running
+    /// `displayplacer` on the remote Mac.
+    private func macDisplaySyncEndpoint() -> (host: String, port: Int, username: String, credential: SSHCredential)? {
+        let configuredHost = computer.ssh.host.trimmingCharacters(in: .whitespaces)
+        let host = configuredHost.isEmpty ? computer.host.trimmingCharacters(in: .whitespaces) : configuredHost
+        guard !host.isEmpty else { return nil }
+        let port = (1...65535).contains(computer.ssh.port) ? computer.ssh.port : 22
+        let screenPassword = activeScreenSharingPassword
+            ?? credentials.password(for: computer.id, kind: .screenSharing)
+            ?? ""
+        switch tunnelIdentity(screenSharingUsername: computer.username, screenSharingPassword: screenPassword) {
+        case .ready(let user, let credential):
+            return (host, port, user, credential)
+        default:
+            return nil
+        }
+    }
+
+    /// When connected to a Mac in Standard/Full Quality mode with SSH display
+    /// sync enabled, uses `displayplacer` over SSH to match the Mac's display
+    /// aspect ratio to this device, and remembers the original layout to
+    /// restore on disconnect.
+    private func syncMacDisplayResolutionViaSSHIfNeeded() {
+        guard computer.kind.isApple,
+              settings.syncMacDisplayResolutionViaSSH,
+              settings.resolution == .matchWindow,
+              isConnected,
+              !hasEnded,
+              !engine.isHighPerformanceMode,
+              lastViewSize.width > 1,
+              lastViewSize.height > 1 else {
+            return
+        }
+        guard let target = StandardDesktop.size(
+            fitting: lastViewSize, minimum: settings.minimumDesktopSize) else {
+            return
+        }
+        if lastSyncedMacTargetSize == target, macDisplayRestoreSnapshot != nil {
+            return
+        }
+        guard let endpoint = macDisplaySyncEndpoint() else {
+            return
+        }
+
+        let preferHiDPI = lastDisplayScale >= 1.5
+        let existingSnapshot = macDisplayRestoreSnapshot
+        macDisplaySyncTask?.cancel()
+        macDisplaySyncTask = Task { [weak self] in
+            // Debounce rapid layout/rotation updates.
+            try? await Task.sleep(for: .milliseconds(350))
+            guard let self, !Task.isCancelled, self.isConnected, !self.hasEnded,
+                  !self.engine.isHighPerformanceMode else { return }
+
+            do {
+                let client = try await SSHClient.connect(
+                    host: endpoint.host,
+                    port: endpoint.port,
+                    username: endpoint.username,
+                    credential: endpoint.credential,
+                    knownHosts: self.knownHosts,
+                    hostKeyPolicy: { [weak self] challenge in
+                        await self?.decide(challenge) ?? false
+                    },
+                    timeout: .seconds(8))
+                defer { Task { await client.close() } }
+
+                let snapshot: MacDisplayResolutionSync.Snapshot
+                if let existingSnapshot {
+                    snapshot = existingSnapshot
+                } else {
+                    let listOutput = try await client.execute(
+                        MacDisplayResolutionSync.listDisplaysCommand,
+                        timeout: .seconds(8))
+                    if listOutput.contains(MacDisplayResolutionSync.missingToolMarker) {
+                        self.displaySyncNotice = String(localized: "Install displayplacer on the remote Mac (brew install displayplacer) to auto-match screen resolution in Standard mode.")
+                        return
+                    }
+                    guard let parsed = MacDisplayResolutionSync.parseDisplayPlacerList(listOutput) else {
+                        return
+                    }
+                    snapshot = parsed
+                }
+
+                guard let bestMode = MacDisplayResolutionSync.selectBestMode(
+                    for: target, preferHiDPI: preferHiDPI, from: snapshot.primaryModes) else {
+                    return
+                }
+                if snapshot.currentWidth == bestMode.width,
+                   snapshot.currentHeight == bestMode.height,
+                   existingSnapshot == nil {
+                    self.lastSyncedMacTargetSize = target
+                    return
+                }
+                guard let applyCmd = MacDisplayResolutionSync.applyCommand(
+                    snapshot: snapshot, mode: bestMode) else {
+                    return
+                }
+                _ = try await client.execute(applyCmd, timeout: .seconds(8))
+                guard !Task.isCancelled else { return }
+                if self.macDisplayRestoreSnapshot == nil {
+                    self.macDisplayRestoreSnapshot = snapshot
+                }
+                self.macDisplayRestoreEndpoint = endpoint
+                self.lastSyncedMacTargetSize = target
+                self.displaySyncNotice = nil
+            } catch {
+                // Non-fatal: never interrupt the VNC session if SSH display sync fails.
+            }
+        }
+    }
+
+    /// Best-effort restore of the Mac's original display resolution captured
+    /// before SSH display sync changed it.
+    private func restoreMacDisplayResolutionViaSSHIfNeeded() {
+        guard let snapshot = macDisplayRestoreSnapshot,
+              let endpoint = macDisplayRestoreEndpoint,
+              let restoreCmd = MacDisplayResolutionSync.restoreCommand(snapshot: snapshot) else {
+            return
+        }
+        macDisplayRestoreSnapshot = nil
+        macDisplayRestoreEndpoint = nil
+        lastSyncedMacTargetSize = .zero
+        let knownHosts = self.knownHosts
+
+        Task.detached(priority: .utility) {
+            do {
+                let client = try await SSHClient.connect(
+                    host: endpoint.host,
+                    port: endpoint.port,
+                    username: endpoint.username,
+                    credential: endpoint.credential,
+                    knownHosts: knownHosts,
+                    hostKeyPolicy: SSHClient.knownHostsPolicy(trustUnknownHosts: false),
+                    timeout: .seconds(6))
+                defer { Task { await client.close() } }
+                _ = try await client.execute(restoreCmd, timeout: .seconds(6))
+            } catch {
+                // Best-effort cleanup on disconnect.
+            }
+        }
     }
 
     /// Asks a VNC server that is not a Mac for a desktop that fits the view.
@@ -1514,6 +1700,7 @@ public final class RemoteSession: Identifiable {
         }
         var configuration = VNCConfiguration(
             preferredPixelFormat: settings.colorDepth == .thousands ? .rgb555 : nil,
+            preferHighPerformanceOverWAN: settings.preferHighPerformanceOverWAN,
             videoQualityMode: quality,
             displaySizingMode: settings.resolution == .matchWindow ? .matchClient : .remoteDisplay,
             displayMode: displayMode,

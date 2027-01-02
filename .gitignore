@@ -35,6 +35,8 @@ AuthKey_*.p8
 
 # Local signing identity
 Config/Signing.xcconfig
+Config/Signing.personal.entitlements
+Config/*.personal.entitlements
 
 # Resolved versions of the vendored packages are decided by the app package
 Vendor/*/Package.resolved
