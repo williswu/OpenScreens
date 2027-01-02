@@ -1,33 +1,10 @@
 import AppIntents
 import OpenScreensCore
 import OpenScreensUI
-#if os(macOS)
-import AppKit
-#endif
-
-/// Hands a link to the app's interface.
-///
-/// On iPhone and iPad the library is always there to pick it up. On the Mac
-/// the library window may be closed, so the request goes through the URL
-/// handler, which opens a window when it needs one.
-@MainActor
-private func deliver(_ link: AppLink) {
-    #if os(macOS)
-    switch link {
-    case .computer(let id):
-        NSWorkspace.shared.open(AppLink.url(forComputer: id))
-    case .target:
-        AppModel.shared.pendingLink = link
-        NSApp.activate()
-    }
-    #else
-    AppModel.shared.pendingLink = link
-    #endif
-}
 
 /// A saved computer, as Shortcuts, Siri and Spotlight see it.
 struct ComputerEntity: AppEntity, IndexedEntity {
-    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("Computer"))
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Computer")
     static let defaultQuery = ComputerQuery()
 
     let id: UUID
@@ -82,11 +59,18 @@ struct ComputerQuery: EntityStringQuery {
 struct ConnectToComputerIntent: AppIntent {
     static let title: LocalizedStringResource = "Connect to Computer"
     static let description = IntentDescription(
-        LocalizedStringResource("Opens a remote session to one of your saved computers."),
-        categoryName: LocalizedStringResource("Connections"))
+        "Opens a remote session to one of your saved computers.",
+        categoryName: "Connections")
+    #if os(macOS)
+    // macOS 15. Deprecated in macOS 26, where `supportedModes` takes precedence.
+    static let openAppWhenRun: Bool = true
+    @available(macOS 26.0, *)
+    static var supportedModes: IntentModes { .foreground }
+    #else
     static let supportedModes: IntentModes = .foreground
+    #endif
 
-    @Parameter(title: LocalizedStringResource("Computer"))
+    @Parameter(title: "Computer")
     var computer: ComputerEntity
 
     static var parameterSummary: some ParameterSummary {
@@ -95,7 +79,7 @@ struct ConnectToComputerIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        deliver(.computer(computer.id))
+        AppModel.shared.deliver(.computer(computer.id))
         return .result()
     }
 }
@@ -104,11 +88,18 @@ struct ConnectToComputerIntent: AppIntent {
 struct QuickConnectIntent: AppIntent {
     static let title: LocalizedStringResource = "Quick Connect"
     static let description = IntentDescription(
-        LocalizedStringResource("Connects to a host name, IP address or vnc:// link."),
-        categoryName: LocalizedStringResource("Connections"))
+        "Connects to a host name, IP address or vnc:// link.",
+        categoryName: "Connections")
+    #if os(macOS)
+    // macOS 15. Deprecated in macOS 26, where `supportedModes` takes precedence.
+    static let openAppWhenRun: Bool = true
+    @available(macOS 26.0, *)
+    static var supportedModes: IntentModes { .foreground }
+    #else
     static let supportedModes: IntentModes = .foreground
+    #endif
 
-    @Parameter(title: LocalizedStringResource("Address"), description: LocalizedStringResource("A host name, IP address or vnc:// link."))
+    @Parameter(title: "Address", description: "A host name, IP address or vnc:// link.")
     var address: String
 
     static var parameterSummary: some ParameterSummary {
@@ -120,7 +111,7 @@ struct QuickConnectIntent: AppIntent {
         guard let target = ConnectionTarget(text: address) else {
             throw QuickConnectError.invalidAddress
         }
-        deliver(.target(target))
+        AppModel.shared.deliver(.target(target))
         return .result()
     }
 }

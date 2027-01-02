@@ -59,6 +59,7 @@ private struct UpdateNotices: ViewModifier {
                 WhatsNewSheet(entries: model.whatsNew) {
                     model.dismissWhatsNew()
                 }
+                .environment(model)
             }
             .task {
                 model.prepareWhatsNew()
@@ -75,7 +76,7 @@ struct WhatsNewSheet: View {
 
     private var title: String {
         guard let newest = entries.first else { return String(localized: "What's New") }
-        return String(localized: "What's New in OpenScreens \(newest.version)")
+        return String(localized: "What's New in OpenScreens \(newest.version.description)")
     }
 
     var body: some View {
@@ -95,7 +96,7 @@ struct WhatsNewSheet: View {
                     ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
                         if entries.count > 1 {
                             // More than one release went by since last time.
-                            Text(String(localized: "Version \(entry.version.description)"))
+                            Text("Version \(entry.version.description)")
                                 .font(.headline)
                                 .foregroundStyle(.secondary)
                                 .padding(.top, index == 0 ? 0 : 6)
@@ -108,11 +109,19 @@ struct WhatsNewSheet: View {
             }
 
             Divider()
+            #if os(macOS)
+            // What an update costs is nothing, and this is where the app
+            // says so and asks for the one thing it asks for: above the
+            // button, where it is seen without scrolling.
+            SupportBand()
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+            #endif
             Button(action: onDone) {
                 Text("Continue")
                     .frame(maxWidth: 240)
             }
-            .buttonStyle(.glassProminent)
+            .glassProminentButtonStyle()
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .padding(16)
@@ -213,26 +222,26 @@ struct UpdateBannerContent: View {
             Button("What's New") {
                 model.updates.showDetails()
             }
-            .buttonStyle(.glass)
+            .glassButtonStyle()
             Button("Update") {
                 model.updates.install()
             }
-            .buttonStyle(.glassProminent)
+            .glassProminentButtonStyle()
         case .readyToInstall:
             Button("Install and Relaunch") {
                 model.updates.showDetails()
             }
-            .buttonStyle(.glassProminent)
+            .glassProminentButtonStyle()
         case .installing where model.updates.isWaitingForQuit:
             Button("Quit OpenScreens") {
                 NSApp.terminate(nil)
             }
-            .buttonStyle(.glassProminent)
+            .glassProminentButtonStyle()
         case .downloading:
             Button("Cancel") {
                 model.updates.cancel()
             }
-            .buttonStyle(.glass)
+            .glassButtonStyle()
         default:
             EmptyView()
         }
@@ -283,7 +292,7 @@ struct UpdateSheet: View {
         HStack(spacing: 16) {
             AppIconImage(size: 64)
             VStack(alignment: .leading, spacing: 4) {
-                Text(String(localized: "OpenScreens \(release.version)"))
+                Text("OpenScreens \(release.version)")
                     .font(.title2.weight(.semibold))
                 Text(UpdateWording.facts(about: release, current: model.updates.currentVersion))
                     .font(.callout)
@@ -319,17 +328,17 @@ struct UpdateSheet: View {
                 Button("Skip This Version") {
                     model.updates.skip()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 Spacer()
                 Button("Later") {
                     model.updates.later()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 .keyboardShortcut(.cancelAction)
                 Button(isDownloaded ? "Install" : "Download and Install") {
                     model.updates.install()
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentButtonStyle()
                 .keyboardShortcut(.defaultAction)
             }
         case .downloading(_, let received, let expected):
@@ -340,10 +349,10 @@ struct UpdateSheet: View {
                 Button("Cancel") {
                     model.updates.cancel()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
             }
         case .preparing(_, let amount):
-            progress("Checking and unpacking the download…", value: amount) {
+            progress(String(localized: "Checking and unpacking the download…"), value: amount) {
                 EmptyView()
             }
         case .readyToInstall:
@@ -360,12 +369,12 @@ struct UpdateSheet: View {
                 Button("Later") {
                     model.updates.later()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 .keyboardShortcut(.cancelAction)
                 Button("Install and Relaunch") {
                     model.updates.install()
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentButtonStyle()
                 .keyboardShortcut(.defaultAction)
             }
         case .installing:
@@ -415,7 +424,7 @@ struct UpdateSheet: View {
                 Button("Cancel") {
                     model.updates.cancel()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
                 .keyboardShortcut(.cancelAction)
             case .failed(let message):
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -431,25 +440,25 @@ struct UpdateSheet: View {
                     .textSelection(.enabled)
                 HStack(spacing: 10) {
                     Link("Download It Yourself", destination: AppLinks.latestRelease)
-                        .buttonStyle(.glass)
+                        .glassButtonStyle()
                     Button("OK") {
                         model.updates.dismiss()
                     }
-                    .buttonStyle(.glassProminent)
+                    .glassProminentButtonStyle()
                     .keyboardShortcut(.defaultAction)
                 }
             default:
                 AppIconImage(size: 64)
                 Text("You're up to date")
                     .font(.headline)
-                Text(String(localized: "OpenScreens \(model.updates.currentVersion) is the newest version there is."))
+                Text("OpenScreens \(model.updates.currentVersion) is the newest version there is.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 Button("OK") {
                     model.updates.dismiss()
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentButtonStyle()
                 .keyboardShortcut(.defaultAction)
             }
         }
@@ -481,7 +490,7 @@ struct UpdatesSettingsPane: View {
                         Button("Show Update…") {
                             updates.showDetails()
                         }
-                        .buttonStyle(.glassProminent)
+                        .glassProminentButtonStyle()
                     } else if updates.phase.release != nil {
                         // Being installed: there is nothing to do but wait.
                         ProgressView()
@@ -548,7 +557,10 @@ enum UpdateWording {
         case .installing where isWaitingForQuit:
             String(localized: "Quit OpenScreens to finish. It opens again by itself.")
         case .installing: String(localized: "The app will open again by itself.")
-        default: current.isEmpty ? String(localized: "A newer version than this one.") : String(localized: "You have \(current).")
+        default:
+            current.isEmpty
+                ? String(localized: "A newer version than this one.")
+                : String(localized: "You have \(current).")
         }
     }
 
@@ -607,7 +619,7 @@ enum UpdateWording {
         switch phase {
         case .checking: return String(localized: "Checking for updates…")
         case .failed: return String(localized: "The last check did not go through")
-        default: return current.isEmpty ? String(localized: "OpenScreens") : String(localized: "OpenScreens \(current)")
+        default: return current.isEmpty ? "OpenScreens" : "OpenScreens \(current)"
         }
     }
 

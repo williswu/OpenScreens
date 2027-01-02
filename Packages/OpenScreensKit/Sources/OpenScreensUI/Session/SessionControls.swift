@@ -1,4 +1,5 @@
 import OpenScreensCore
+import rootshellVNC
 import SwiftUI
 
 // Menus that act on a live session. They are plain views with no chrome of
@@ -10,9 +11,20 @@ struct QualityMenuItems: View {
     let session: RemoteSession
 
     var body: some View {
+        if session.isDemo {
+            Text("OpenScreens draws the demo computer itself. There is no mode to choose.")
+        } else if !session.hasModes {
+            Text("Remote Desktop sends the picture without losing any of its detail. There is no mode to choose.")
+        } else {
+            qualityPicker
+        }
+    }
+
+    @ViewBuilder
+    private var qualityPicker: some View {
         Picker("Mode", selection: Binding(
-            get: { session.settings.quality },
-            set: { quality in session.update { $0.quality = quality } })
+            get: { session.chosenQuality },
+            set: { session.choose($0) })
         ) {
             ForEach(QualityMode.allCases) { mode in
                 if mode != .highPerformance || session.computer.kind.isApple {
@@ -34,8 +46,23 @@ struct QualityMenuItems: View {
 struct DisplayMenuItems: View {
     let session: RemoteSession
 
-    private var isHighPerformance: Bool {
-        session.settings.quality == .highPerformance
+    private var isHighPerformance: Bool { session.chosenQuality == .highPerformance }
+
+    /// The Mac's displays One Display can show. Standard connections choose
+    /// one; High Performance shows the first, or a display made for it.
+    private var choosableDisplays: [VNCRemoteDisplay] {
+        guard session.settings.displays == .single, !isHighPerformance else { return [] }
+        return session.engine.remoteDisplays
+    }
+
+    /// The display being shown: the one chosen, while the Mac has it, and
+    /// otherwise the first, as the session itself goes by.
+    private func shownDisplayID(among displays: [VNCRemoteDisplay]) -> UInt32 {
+        if let preferred = session.settings.preferredDisplayID,
+           displays.contains(where: { $0.id == preferred }) {
+            return preferred
+        }
+        return displays.first?.id ?? 0
     }
 
     var body: some View {
@@ -60,6 +87,24 @@ struct DisplayMenuItems: View {
                 }
             }
             .pickerStyle(.inline)
+
+            let displays = choosableDisplays
+            if displays.count > 1 {
+                Picker("Show", selection: Binding(
+                    get: { shownDisplayID(among: displays) },
+                    set: { id in session.update { $0.preferredDisplayID = id } })
+                ) {
+                    let names = RemoteDisplayNames.names(for: displays)
+                    ForEach(displays) { display in
+                        // In pixels, written as the window's title writes
+                        // them, without a thousands separator.
+                        let size = "\(Int(display.frame.width)) × \(Int(display.frame.height))"
+                        Text("\(names[display.id] ?? "") (\(size))")
+                            .tag(display.id)
+                    }
+                }
+                .pickerStyle(.inline)
+            }
 
             if isHighPerformance, session.settings.displays != .allCombined {
                 Picker("Desktop Size", selection: Binding(
@@ -120,7 +165,7 @@ struct ScalingMenuItems: View {
                 session.viewport.reset()
             }
         }
-        .disabled(!session.viewport.isTransformed)
+        .disabled(!session.isZoomed)
     }
 }
 
@@ -164,7 +209,7 @@ struct ShortcutMenuItems: View {
                 }
             }
         }
-        Section(kind.isApple ? LocalizedStringResource("Mac") : kind.title) {
+        Section(kind.isApple ? "Mac" : kind.title) {
             ForEach(RemoteShortcut.builtIn(for: kind)) { shortcut in
                 button(for: shortcut, kind: kind)
             }
@@ -176,7 +221,7 @@ struct ShortcutMenuItems: View {
             session.send(shortcut)
         } label: {
             Label {
-                Text("\(shortcut.name)   \(shortcut.displayString(for: kind))")
+                Text(verbatim: shortcut.menuTitle(for: kind))
             } icon: {
                 Image(systemName: shortcut.symbolName)
             }
@@ -208,7 +253,16 @@ struct RemoteActionMenuItems: View {
             ) {
                 Label("Play Remote Sound", systemImage: "speaker.wave.2")
             }
-            .disabled(session.settings.quality != .highPerformance)
+            .disabled(session.chosenQuality != .highPerformance)
+        }
+
+        if session.usesDevicesForSound {
+            Toggle(isOn: Binding(
+                get: { session.settings.windowsSound == .thisDevice },
+                set: { enabled in session.update { $0.windowsSound = enabled ? .thisDevice : .off } })
+            ) {
+                Label("Play Remote Sound", systemImage: "speaker.wave.2")
+            }
         }
 
         Toggle(isOn: Binding(
@@ -217,6 +271,18 @@ struct RemoteActionMenuItems: View {
         ) {
             Label("Observe Only", systemImage: "eye")
         }
+    }
+}
+
+/// Starts the session anew where it is.
+struct ReconnectButton: View {
+    let session: RemoteSession
+
+    var body: some View {
+        Button("Reconnect", systemImage: "arrow.clockwise") {
+            session.reconnect()
+        }
+        .disabled(!session.isConnected)
     }
 }
 
@@ -262,11 +328,10 @@ struct ConnectionBadge: View {
     let session: RemoteSession
 
     var body: some View {
-        let quality = session.activeQuality
         HStack(spacing: 5) {
-            Image(systemName: quality.symbolName)
-                .foregroundStyle(quality.color)
-            Text(quality.title)
+            Image(systemName: session.modeSymbolName)
+                .foregroundStyle(session.hasModes ? session.activeQuality.color : .blue)
+            Text(session.modeTitle)
             if session.engine.negotiatedContentEncryption.map({ $0 != .none }) ?? false
                 || session.computer.ssh.isEnabled {
                 Image(systemName: "lock.fill")
@@ -276,5 +341,39 @@ struct ConnectionBadge: View {
         }
         .font(.callout.weight(.medium))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// What a remote computer's displays are called in the menus. A Mac lists
+/// its main display, the one with the menu bar, first. With one other, that
+/// one is named for where it is, as a person who arranged them would put it;
+/// with more, the others go by their number in the list.
+enum RemoteDisplayNames {
+    static func names(for displays: [VNCRemoteDisplay]) -> [UInt32: String] {
+        guard let main = displays.first else { return [:] }
+        var names = [main.id: String(localized: "Main Display")]
+        if displays.count == 2 {
+            let other = displays[1]
+            names[other.id] = if other.frame.maxY <= main.frame.minY {
+                String(localized: "Top Display")
+            } else if other.frame.minY >= main.frame.maxY {
+                String(localized: "Bottom Display")
+            } else if other.frame.maxX <= main.frame.minX {
+                String(localized: "Left Display")
+            } else if other.frame.minX >= main.frame.maxX {
+                String(localized: "Right Display")
+            } else {
+                number(2)
+            }
+            return names
+        }
+        for (index, display) in displays.enumerated().dropFirst() {
+            names[display.id] = number(index + 1)
+        }
+        return names
+    }
+
+    private static func number(_ position: Int) -> String {
+        String(localized: "Display \(position)")
     }
 }

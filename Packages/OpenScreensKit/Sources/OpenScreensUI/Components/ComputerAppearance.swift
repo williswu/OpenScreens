@@ -62,11 +62,12 @@ struct ComputerArtwork: View {
     var body: some View {
         let previews = model?.previews ?? .shared
         let preview = showsPreview ? previews.image(for: computer.id) : nil
-        ZStack {
+        Color.clear.overlay {
             if let preview {
                 Image(decorative: preview, scale: 1)
                     .resizable()
                     .interpolation(.high)
+                    .allowedDynamicRange(preview.contentHeadroom > 1 ? .high : nil)
                     .aspectRatio(contentMode: .fill)
             } else {
                 placeholder

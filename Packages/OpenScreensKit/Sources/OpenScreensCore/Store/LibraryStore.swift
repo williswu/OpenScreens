@@ -18,13 +18,40 @@ public final class LibraryStore {
     @ObservationIgnored
     public var onChange: (@MainActor (LibraryDocument) -> Void)?
 
-    /// The most recent problem reading or writing the library file.
-    public private(set) var lastError: String?
+    /// Called with the computers that another copy of the library took away:
+    /// they were deleted on another device. What this device keeps about
+    /// them outside the library has to go as well.
+    @ObservationIgnored
+    public var onRemoval: (@MainActor (Set<Computer.ID>) -> Void)?
+
+    /// What keeps the library from being saved.
+    public enum Problem: Equatable, Sendable {
+        /// The file is there and cannot be opened, for this reason. What is
+        /// in it is not known, and it is left as it is.
+        case cannotBeOpened(String)
+        /// The file could not be written, for this reason.
+        case cannotBeSaved(String)
+    }
+
+    /// What keeps the library from being saved, for as long as it does.
+    public private(set) var problem: Problem?
+
+    /// The library's file as it was when the app started, if it was damaged
+    /// and has been put aside: the library began again without what is in
+    /// it. Until ``dismissDamagedFile()``, as the user has to hear of it, and
+    /// saving what comes after does not make it good.
+    public private(set) var damagedFile: URL?
+
+    /// Why the last automatic backup could not be written; `nil` when it was.
+    public private(set) var backupError: String?
 
     @ObservationIgnored private var tombstones: [String: Date] = [:]
     @ObservationIgnored private let fileURL: URL?
     @ObservationIgnored private let backupsDirectory: URL?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// Whether the file may be written over: what it held when the app
+    /// started has been taken in, or put aside, or is not wanted.
+    @ObservationIgnored private var hasTakenInFile = false
 
     /// Creates a store backed by a file. Pass `nil` for an in-memory store.
     public init(
@@ -33,7 +60,7 @@ public final class LibraryStore {
     ) {
         self.fileURL = fileURL
         self.backupsDirectory = backupsDirectory
-        load()
+        takeInFile()
     }
 
     // MARK: - Reading
@@ -73,9 +100,72 @@ public final class LibraryStore {
     }
 
     public var allTags: [String] {
-        Array(Set(computers.flatMap(\.tags))).sorted {
-            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        Self.sortedUniqueTags(computers.flatMap(\.tags))
+    }
+
+    /// Tags that belong to `groupID` and only appear inside it.
+    public func groupTags(for groupID: ComputerGroup.ID) -> [String] {
+        guard let group = group(groupID) else { return [] }
+        return Self.sortedUniqueTags(group.tags)
+    }
+
+    /// Every tag relevant inside `groupID`: the group's own tags plus any
+    /// tags already carried by computers in that group.
+    public func tags(in groupID: ComputerGroup.ID) -> [String] {
+        let defined = group(groupID)?.tags ?? []
+        let used = computers(in: groupID).flatMap(\.tags)
+        return Self.sortedUniqueTags(defined + used)
+    }
+
+    /// Tags that span groups (or are not confined to any group's own tags).
+    ///
+    /// A tag declared on a group stays inside that group unless a computer
+    /// outside every group that owns it carries the same tag.
+    public var globalTags: [String] {
+        var ownersByTag: [String: Set<UUID>] = [:]
+        for group in groups {
+            for tag in group.tags {
+                ownersByTag[tag.lowercased(), default: []].insert(group.id)
+            }
         }
+        var globals: [String] = []
+        for computer in computers {
+            let groupID = self.group(of: computer)?.id
+            for tag in computer.tags {
+                let owners = ownersByTag[tag.lowercased()]
+                if let owners, let groupID, owners.contains(groupID) {
+                    continue
+                }
+                globals.append(tag)
+            }
+        }
+        return Self.sortedUniqueTags(globals)
+    }
+
+    /// Tags offered for one computer: its own group's tags first, followed by
+    /// global tags (and any other tag already on the computer so it can still
+    /// be removed).
+    public func availableTags(for computer: Computer) -> (group: [String], global: [String]) {
+        let groupTags = group(of: computer).map { groupTags(for: $0.id) } ?? []
+        let groupLower = Set(groupTags.map { $0.lowercased() })
+        let extras = computer.tags.filter { !groupLower.contains($0.lowercased()) }
+        let globals = Self.sortedUniqueTags(globalTags + extras)
+            .filter { !groupLower.contains($0.lowercased()) }
+        return (group: groupTags, global: globals)
+    }
+
+    private static func sortedUniqueTags(_ raw: [String]) -> [String] {
+        var seen: Set<String> = []
+        var result: [String] = []
+        for tag in raw {
+            let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let key = trimmed.lowercased()
+            if seen.insert(key).inserted {
+                result.append(trimmed)
+            }
+        }
+        return result.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     /// A saved computer that points at the same address, if there is one.
@@ -102,8 +192,22 @@ public final class LibraryStore {
     /// that follow closely on one another.
     private static func stamp(after previous: Date?, now: Date = .now) -> Date {
         guard let previous else { return now }
-        let next = Date(timeIntervalSinceReferenceDate: previous.timeIntervalSinceReferenceDate.nextUp)
-        return max(now, next)
+        return max(now, previous.nextMoment)
+    }
+
+    /// A modification time for a change to where something is kept, and not
+    /// to what it says: its place in the list, its group having gone, the
+    /// record of when it was last connected to having been cleared.
+    ///
+    /// Such a change reaches a good many items at once, most of which nobody
+    /// was looking at. Stamped with the time of day by a device that has not
+    /// caught up, it would outrank everything done to them elsewhere since:
+    /// one card dragged on an iPad that had been away put back every address
+    /// changed on the Mac in the meantime, and every computer deleted there.
+    /// So it is stamped just after the copy it was made from. It counts for
+    /// that copy, wherever it is, and for nothing newer.
+    private static func stampForArranging(after previous: Date) -> Date {
+        previous.nextMoment
     }
 
     // MARK: - Computers
@@ -129,6 +233,7 @@ public final class LibraryStore {
         }
         var copy = computer
         copy.sortIndex = Computer.clampedSortIndex(copy.sortIndex)
+        copy.settings.answerWhat(computers[index].settings)
         guard computers[index] != copy else { return }
         copy.modifiedAt = Self.stamp(after: computers[index].modifiedAt)
         computers[index] = copy
@@ -160,7 +265,7 @@ public final class LibraryStore {
     public func duplicate(_ id: Computer.ID) -> Computer? {
         guard var copy = computer(id) else { return nil }
         copy.id = UUID()
-        copy.name = "\(copy.displayName) Copy"
+        copy.name = String(localized: "\(copy.displayName) Copy")
         copy.lastConnectedAt = nil
         copy.isFavorite = false
         return add(copy)
@@ -168,6 +273,43 @@ public final class LibraryStore {
 
     public func toggleFavorite(_ id: Computer.ID) {
         update(id) { $0.isFavorite.toggle() }
+    }
+
+    public func addTag(_ tag: String, to id: Computer.ID) {
+        let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        update(id) { computer in
+            guard !computer.tags.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) else {
+                return
+            }
+            computer.tags.append(trimmed)
+        }
+    }
+
+    public func removeTag(_ tag: String, from id: Computer.ID) {
+        let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        update(id) { computer in
+            computer.tags.removeAll { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+        }
+    }
+
+    public func toggleTag(_ tag: String, on id: Computer.ID) {
+        guard let computer = computer(id) else { return }
+        if computer.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+            removeTag(tag, from: id)
+        } else {
+            addTag(tag, to: id)
+        }
+    }
+
+    /// Moves one computer in a manually ordered grid or list onto another's slot.
+    public func move(_ visible: [Computer.ID], moving sourceID: Computer.ID, to targetID: Computer.ID) {
+        guard sourceID != targetID,
+              let sourceIndex = visible.firstIndex(of: sourceID),
+              let targetIndex = visible.firstIndex(of: targetID) else { return }
+        let destination = sourceIndex < targetIndex ? targetIndex + 1 : targetIndex
+        move(visible, fromOffsets: IndexSet(integer: sourceIndex), toOffset: destination)
     }
 
     /// Records that a computer was connected to just now.
@@ -191,7 +333,7 @@ public final class LibraryStore {
             // Remembered, so that a copy elsewhere that still has the
             // connection does not bring it back.
             computers[index].connectionsClearedAt = Self.stamp(after: connected, now: now)
-            computers[index].modifiedAt = Self.stamp(after: computers[index].modifiedAt, now: now)
+            computers[index].modifiedAt = Self.stampForArranging(after: computers[index].modifiedAt)
             changed = true
         }
         if changed { didChange() }
@@ -234,7 +376,7 @@ public final class LibraryStore {
             guard let position = positions[computers[index].id],
                   computers[index].sortIndex != position else { continue }
             computers[index].sortIndex = position
-            computers[index].modifiedAt = Self.stamp(after: computers[index].modifiedAt)
+            computers[index].modifiedAt = Self.stampForArranging(after: computers[index].modifiedAt)
         }
         computers.sort(by: Computer.precedesInLibrary)
         didChange()
@@ -263,6 +405,23 @@ public final class LibraryStore {
         didChange()
     }
 
+    public func addGroupTag(_ tag: String, to groupID: ComputerGroup.ID) {
+        let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, var group = group(groupID) else { return }
+        guard !group.tags.contains(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) else {
+            return
+        }
+        group.tags.append(trimmed)
+        update(group)
+    }
+
+    public func removeGroupTag(_ tag: String, from groupID: ComputerGroup.ID) {
+        let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, var group = group(groupID) else { return }
+        group.tags.removeAll { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+        update(group)
+    }
+
     /// Deletes a group. Its computers are kept and become ungrouped.
     public func deleteGroup(_ id: ComputerGroup.ID) {
         guard let group = group(id) else { return }
@@ -270,7 +429,7 @@ public final class LibraryStore {
         groups.removeAll { $0.id == id }
         for index in computers.indices where computers[index].groupID == id {
             computers[index].groupID = nil
-            computers[index].modifiedAt = Self.stamp(after: computers[index].modifiedAt)
+            computers[index].modifiedAt = Self.stampForArranging(after: computers[index].modifiedAt)
         }
         didChange()
     }
@@ -283,7 +442,7 @@ public final class LibraryStore {
         order.insert(contentsOf: moving, at: min(max(0, adjustedTarget), order.count))
         for index in order.indices where order[index].sortIndex != index {
             order[index].sortIndex = index
-            order[index].modifiedAt = Self.stamp(after: order[index].modifiedAt)
+            order[index].modifiedAt = Self.stampForArranging(after: order[index].modifiedAt)
         }
         groups = order
         didChange()
@@ -319,7 +478,8 @@ public final class LibraryStore {
     /// Restoring is a deliberate act, so what the backup holds outranks
     /// whatever happened to those computers and groups since it was made —
     /// later edits and later deletions alike, here and, once synced, on the
-    /// user's other devices.
+    /// user's other devices. That goes for what it leaves out as well: tags a
+    /// group did not have then are not kept from now.
     public func importBackup(_ data: Data, strategy: ImportStrategy) throws {
         var incoming = try LibraryDocument.decode(data)
         let now = Date.now
@@ -334,15 +494,23 @@ public final class LibraryStore {
         for group in current.groups {
             latest[group.id.uuidString] = max(latest[group.id.uuidString] ?? .distantPast, group.modifiedAt)
         }
+        let settingsNow = Dictionary(
+            current.computers.map { ($0.id, $0.settings) }, uniquingKeysWith: { first, _ in first })
         for index in incoming.computers.indices {
             let id = incoming.computers[index].id.uuidString
             incoming.computers[index].modifiedAt = Self.stamp(
                 after: max(latest[id] ?? .distantPast, incoming.computers[index].modifiedAt), now: now)
+            if let settings = settingsNow[incoming.computers[index].id] {
+                incoming.computers[index].settings.answerWhat(settings)
+            }
         }
         for index in incoming.groups.indices {
             let id = incoming.groups[index].id.uuidString
             incoming.groups[index].modifiedAt = Self.stamp(
                 after: max(latest[id] ?? .distantPast, incoming.groups[index].modifiedAt), now: now)
+            if let group = current.groups.first(where: { $0.id.uuidString == id }) {
+                incoming.groups[index].answerWhat(group)
+            }
         }
         let restored = Set(incoming.computers.map(\.id.uuidString) + incoming.groups.map(\.id.uuidString))
 
@@ -369,8 +537,10 @@ public final class LibraryStore {
     }
 
     /// Removes every computer and group, here and — through sync — on the
-    /// user's other devices.
+    /// user's other devices. The automatic backups go with them on this
+    /// device; each of the others has its own.
     public func eraseAll() {
+        removeCopies()
         let now = Date.now
         for computer in computers {
             tombstones[computer.id.uuidString] = Self.stamp(after: computer.modifiedAt, now: now)
@@ -380,6 +550,7 @@ public final class LibraryStore {
         }
         computers = []
         groups = []
+        hasTakenInFile = true
         didChange()
     }
 
@@ -387,10 +558,32 @@ public final class LibraryStore {
     /// deleted, so nothing is removed from the user's other devices. Sync has
     /// to be off first, or the next pass brings everything back.
     public func eraseThisDeviceOnly() {
+        removeCopies()
         computers = []
         groups = []
         tombstones = [:]
+        hasTakenInFile = true
         saveNow()
+    }
+
+    /// Removes what was kept of the library besides its own file: automatic
+    /// backups, and damaged files that were put aside. Whoever erases the
+    /// library does not expect it to be in either, or to be offered back.
+    private func removeCopies() {
+        damagedFile = nil
+        backupError = nil
+        if let backupsDirectory {
+            for name in Self.automaticBackupNames(in: backupsDirectory) {
+                try? FileManager.default.removeItem(at: backupsDirectory.appending(path: name))
+            }
+        }
+        if let fileURL {
+            let directory = fileURL.deletingLastPathComponent()
+            let start = fileURL.deletingPathExtension().lastPathComponent + ".unreadable-"
+            for name in Self.names(in: directory) where name.hasPrefix(start) && name.hasSuffix(".json") {
+                try? FileManager.default.removeItem(at: directory.appending(path: name))
+            }
+        }
     }
 
     // MARK: - Automatic backups
@@ -416,13 +609,31 @@ public final class LibraryStore {
         do {
             try document.encoded().write(to: url, options: .atomic)
         } catch {
-            lastError = String(localized: "Could not write the automatic backup: \(error.localizedDescription)")
+            backupError = error.localizedDescription
             return
         }
-        let existing = automaticBackups()
-        for stale in existing.dropFirst(LibraryStore.maximumAutomaticBackups) {
-            try? FileManager.default.removeItem(at: stale.url)
+        backupError = nil
+        trimAutomaticBackups(in: backupsDirectory)
+    }
+
+    /// Removes the oldest of the copies written here, going by the date in
+    /// their names. None has to be read for that, and one that is damaged
+    /// goes when its time has come. Other files are not the store's to
+    /// remove.
+    private func trimAutomaticBackups(in directory: URL) {
+        let written = Self.automaticBackupNames(in: directory).sorted(by: >)
+        for stale in written.dropFirst(Self.maximumAutomaticBackups) {
+            try? FileManager.default.removeItem(at: directory.appending(path: stale))
         }
+    }
+
+    /// The files in `directory` that are named as the store names its copies.
+    private static func automaticBackupNames(in directory: URL) -> [String] {
+        names(in: directory).filter { $0.wholeMatch(of: /Library \d{4}-\d{2}-\d{2}\.json/) != nil }
+    }
+
+    private static func names(in directory: URL) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
     }
 
     /// Automatic backups, newest first.
@@ -446,23 +657,65 @@ public final class LibraryStore {
     // MARK: - Persistence
 
     private func apply(_ document: LibraryDocument) {
+        let removed = Set(computers.map(\.id)).subtracting(document.computers.map(\.id))
         computers = document.computers.sorted(by: Computer.precedesInLibrary)
         groups = document.groups.sorted(by: ComputerGroup.precedesInLibrary)
         tombstones = document.tombstones
+        if !removed.isEmpty {
+            onRemoval?(removed)
+        }
     }
 
-    private func load() {
-        guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return }
+    /// Takes in what the file holds, along with what has been changed here
+    /// in the meantime, if this is not the first attempt.
+    ///
+    /// A file we could not read is never written over. A damaged one is put
+    /// aside, so that what is in it can still be recovered by hand. One that
+    /// cannot be opened may be as good as ever, and stays where it is until
+    /// it can be: an iPhone keeps its files shut after a restart until it is
+    /// unlocked, and may have started the app before that.
+    private func takeInFile() {
+        guard !hasTakenInFile, let fileURL else { return }
+        let data: Data
         do {
-            apply(try LibraryDocument.decode(Data(contentsOf: fileURL)))
+            data = try Data(contentsOf: fileURL)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            // Nothing has been saved yet.
+            hasTakenInFile = true
+            return
         } catch {
-            // Never overwrite a file we could not read: keep it aside so the
-            // data can still be recovered by hand.
+            note(.cannotBeOpened(error.localizedDescription))
+            return
+        }
+        guard let saved = try? LibraryDocument.decode(data) else {
             let aside = fileURL.deletingPathExtension()
                 .appendingPathExtension("unreadable-\(Int(Date.now.timeIntervalSince1970)).json")
-            try? FileManager.default.moveItem(at: fileURL, to: aside)
-            lastError = String(localized: "The library file could not be read and was set aside as \(aside.lastPathComponent).")
+            do {
+                try FileManager.default.moveItem(at: fileURL, to: aside)
+                damagedFile = aside
+                hasTakenInFile = true
+            } catch {
+                note(.cannotBeSaved(error.localizedDescription))
+            }
+            return
         }
+        hasTakenInFile = true
+        if document == LibraryDocument() {
+            apply(saved)
+        } else {
+            apply(LibraryDocument.merge(saved, document))
+        }
+    }
+
+    /// Set only when it was not so before: whoever shows this is told of
+    /// every value it is given, and most saves change nothing about it.
+    private func note(_ problem: Problem?) {
+        if self.problem != problem { self.problem = problem }
+    }
+
+    /// The user has been told that the library's file was damaged.
+    public func dismissDamagedFile() {
+        damagedFile = nil
     }
 
     private func didChange() {
@@ -485,11 +738,16 @@ public final class LibraryStore {
         saveTask?.cancel()
         saveTask = nil
         guard let fileURL else { return }
+        if !hasTakenInFile {
+            takeInFile()
+            guard hasTakenInFile else { return }
+            onChange?(document)
+        }
         do {
             try document.encoded().write(to: fileURL, options: .atomic)
-            lastError = nil
+            note(nil)
         } catch {
-            lastError = String(localized: "Could not save the library: \(error.localizedDescription)")
+            note(.cannotBeSaved(error.localizedDescription))
         }
     }
 }

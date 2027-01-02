@@ -4,18 +4,61 @@ import OpenScreensCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The session window's toolbar.
-struct SessionToolbar: ToolbarContent {
-    @Environment(AppModel.self) private var model
-    @Environment(\.openWindow) private var openWindow
+extension View {
+    /// Attaches the session window's toolbar, using `ToolbarSpacer` on macOS 26+
+    /// and a plain grouped toolbar on macOS 15.
+    @ViewBuilder
+    func sessionToolbar(for session: RemoteSession) -> some View {
+        if #available(macOS 26.0, *) {
+            toolbar {
+                SessionToolbar(session: session)
+            }
+        } else {
+            toolbar {
+                LegacySessionToolbar(session: session)
+            }
+        }
+    }
+}
+
+/// The session window's toolbar on macOS 26+, with fixed spacers separating
+/// groups into distinct glass capsules.
+@available(macOS 26.0, *)
+private struct SessionToolbar: ToolbarContent {
     let session: RemoteSession
 
-    @State private var showsCurtainPrompt = false
-    @State private var showsInspector = false
-    @State private var showsTypeText = false
-    @State private var showsFilePicker = false
+    var body: some ToolbarContent {
+        SessionModeToolbarItem(session: session)
+        if session.microphoneUse != .off {
+            SessionMicrophoneToolbarItem(session: session)
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+        SessionInputToolbarItems(session: session)
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        SessionDisplayToolbarItems(session: session)
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        SessionMoreToolbarItem(session: session)
+    }
+}
 
-    private var isLive: Bool { session.isConnected }
+/// The session window's toolbar on macOS 15, where `ToolbarSpacer` does not
+/// exist yet.
+private struct LegacySessionToolbar: ToolbarContent {
+    let session: RemoteSession
+
+    var body: some ToolbarContent {
+        SessionModeToolbarItem(session: session)
+        if session.microphoneUse != .off {
+            SessionMicrophoneToolbarItem(session: session)
+        }
+        SessionInputToolbarItems(session: session)
+        SessionDisplayToolbarItems(session: session)
+        SessionMoreToolbarItem(session: session)
+    }
+}
+
+private struct SessionModeToolbarItem: ToolbarContent {
+    let session: RemoteSession
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
@@ -26,9 +69,26 @@ struct SessionToolbar: ToolbarContent {
             }
             .menuIndicator(.hidden)
             .help("Connection mode")
-            .disabled(!isLive)
+            .disabled(!session.isConnected)
         }
+    }
+}
 
+/// There for as long as a program on the other computer records.
+private struct SessionMicrophoneToolbarItem: ToolbarContent {
+    let session: RemoteSession
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            MicrophoneButton(session: session)
+        }
+    }
+}
+
+private struct SessionInputToolbarItems: ToolbarContent {
+    let session: RemoteSession
+
+    var body: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             Menu("Shortcuts", systemImage: "command") {
                 ShortcutMenuItems(session: session)
@@ -40,9 +100,13 @@ struct SessionToolbar: ToolbarContent {
             }
             .help("Clipboard")
         }
+    }
+}
 
-        ToolbarSpacer(.fixed, placement: .primaryAction)
+private struct SessionDisplayToolbarItems: ToolbarContent {
+    let session: RemoteSession
 
+    var body: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             Menu("Display", systemImage: "display") {
                 DisplayMenuItems(session: session)
@@ -55,9 +119,20 @@ struct SessionToolbar: ToolbarContent {
             }
             .help("Save a picture of the remote screen")
         }
+    }
+}
 
-        ToolbarSpacer(.fixed, placement: .primaryAction)
+private struct SessionMoreToolbarItem: ToolbarContent {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+    let session: RemoteSession
 
+    @State private var showsCurtainPrompt = false
+    @State private var showsInspector = false
+    @State private var showsTypeText = false
+    @State private var showsFilePicker = false
+
+    var body: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Menu("More", systemImage: "ellipsis") {
                 RemoteActionMenuItems(session: session) {
@@ -71,8 +146,10 @@ struct SessionToolbar: ToolbarContent {
                     showsTypeText = true
                 }
                 .disabled(!session.canSendInput)
-                Button("Browse Files…", systemImage: "folder") {
-                    openWindow(id: WindowID.files, value: session.computer)
+                if !session.isDemo {
+                    Button("Browse Files…", systemImage: "folder") {
+                        openWindow(id: WindowID.files, value: session.computer)
+                    }
                 }
                 if session.fileTransfers.canUpload {
                     Button("Send Files…", systemImage: "arrow.up.doc") {
@@ -88,7 +165,8 @@ struct SessionToolbar: ToolbarContent {
                 Button("Connection Settings…", systemImage: "slider.horizontal.3") {
                     showsInspector = true
                 }
-                if !session.isSaved {
+                ReconnectButton(session: session)
+                if !session.isSaved, !session.isDemo {
                     Divider()
                     Button("Save to Library", systemImage: "plus.square.on.square") {
                         session.saveToLibrary()
@@ -120,11 +198,14 @@ struct SessionSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let session: RemoteSession
     @State private var draft = ConnectionSettings()
+    @State private var folders: [SharedFolder] = []
 
     var body: some View {
         NavigationStack {
             Form {
-                ConnectionSettingsForm(settings: $draft, kind: session.computer.kind)
+                ConnectionSettingsForm(
+                    settings: $draft, kind: session.computer.kind, remoteProtocol: session.computer.remoteProtocol,
+                    isDemo: session.isDemo, folders: $folders, folderProblems: session.folderProblems)
             }
             .formStyle(.grouped)
             .navigationTitle(session.computer.displayName)
@@ -134,15 +215,22 @@ struct SessionSettingsSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Apply") {
+                        session.share(folders)
                         session.apply(draft)
                         dismiss()
                     }
-                    .disabled(draft == session.settings)
+                    .disabled(draft == session.computer.settings && folders == session.folders)
                 }
             }
         }
         .frame(minWidth: 500, idealWidth: 540, minHeight: 480, idealHeight: 620)
-        .onAppear { draft = session.settings }
+        // The computer's own settings, as on iPhone and iPad: applying the
+        // ones in force would save what a way of holding a phone had laid
+        // over them as an edit.
+        .onAppear {
+            draft = session.computer.settings
+            folders = session.folders
+        }
     }
 }
 
@@ -151,18 +239,18 @@ enum SessionActions {
     /// Asks where to save a screenshot of the remote screen, then writes it.
     static func saveScreenshot(of session: RemoteSession) {
         guard let image = session.screenshot(),
-              let data = ScreenshotEncoder.pngData(image) else {
+              let file = ScreenshotEncoder.file(image, for: session.computer.displayName) else {
             NSSound.beep()
             return
         }
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = ScreenshotEncoder.fileName(for: session.computer.displayName)
+        panel.allowedContentTypes = [file.type]
+        panel.nameFieldStringValue = file.name
         panel.canCreateDirectories = true
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             do {
-                try data.write(to: url, options: .atomic)
+                try file.data.write(to: url, options: .atomic)
             } catch {
                 NSApp.presentError(error)
             }

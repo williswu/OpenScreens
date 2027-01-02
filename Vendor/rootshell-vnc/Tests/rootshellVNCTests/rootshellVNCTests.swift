@@ -268,6 +268,38 @@ final class StandardFramebufferPipelineTests: XCTestCase {
         ])
     }
 
+    /// Thousands of dots with gaps between them leave thousands of areas to
+    /// look through for each dot that follows, on the main thread. It took
+    /// seconds, and no picture is drawn that way.
+    func testAPictureOfScatteredDotsIsShownAsItIs() {
+        var tracker = StandardInitialFramePresentationTracker()
+        var rects = [dctRect(x: 0, y: 0, width: 0, height: 0, type: 2)]
+        for index in 0..<16_000 {
+            let dot = FramebufferRect(
+                x: UInt16(index % 200 * 2), y: UInt16(index / 200 * 2),
+                width: 1, height: 1, encoding: .raw)
+            rects.append((dot, Data(count: 4)))
+        }
+        XCTAssertTrue(tracker.ingest(
+            rects, framebufferWidth: 800, framebufferHeight: 600))
+        XCTAssertEqual(tracker.uncoveredRegions, [])
+    }
+
+    /// The tiles of a picture lie side by side, and all of them are waited
+    /// for.
+    func testAPictureInManyTilesIsWaitedFor() {
+        var tracker = StandardInitialFramePresentationTracker()
+        var tiles: [(FramebufferRect, Data)] = []
+        for y in stride(from: 0, to: 2_160, by: 16) {
+            for x in stride(from: 0, to: 3_840, by: 16) {
+                tiles.append(dctRect(x: x, y: y, width: 16, height: 16, type: 0))
+            }
+        }
+        let last = tiles.removeLast()
+        XCTAssertFalse(tracker.ingest(tiles, framebufferWidth: 3_840, framebufferHeight: 2_160))
+        XCTAssertTrue(tracker.ingest([last], framebufferWidth: 3_840, framebufferHeight: 2_160))
+    }
+
     /// A MacBook with a smaller Sidecar iPad to its right. The bounding box
     /// has never-encoded gaps above and below the iPad.
     private static let sidecarLayout = [
@@ -1463,6 +1495,61 @@ final class AppleAdaptiveDCTDecoderTests: XCTestCase {
         XCTAssertEqual(
             framebuffer.getPixels(x: 0, y: 0, width: 8, height: 8),
             framebuffer.getPixels(x: 8, y: 0, width: 8, height: 8))
+    }
+
+    func testType1CopyUsesActualSourceOrigin() throws {
+        // Cover every 8-pixel phase plus copies clipped at the right and bottom edges.
+        let sourceOrigins = Array(8...15) + [25]
+        for y in sourceOrigins {
+            for x in sourceOrigins {
+                for vertical in [false, true] {
+                    let framebufferWidth = x == 25 ? 38 : 32
+                    let framebufferHeight = y == 25 ? 38 : 32
+                    let framebuffer = Framebuffer(
+                        width: framebufferWidth, height: framebufferHeight,
+                        pixelFormat: .bgra8888)
+                    let decoder = AppleAdaptiveDCTDecoder()
+                    let rect = FramebufferRect(
+                        x: UInt16(x), y: UInt16(y),
+                        width: vertical ? 8 : 16, height: vertical ? 16 : 8,
+                        encoding: .appleMultiVariantScreenshare)
+                    let destX = x + (vertical ? 0 : 8)
+                    let destY = y + (vertical ? 8 : 0)
+                    let copiedWidth = min(8, framebufferWidth - destX)
+                    let copiedHeight = min(8, framebufferHeight - destY)
+
+                    // Create a coefficient tile followed by a horizontal or vertical copy.
+                    try decoder.render(
+                        rect: rect,
+                        payload: Data([
+                            0, 0, 0, 10, 0, 1, 1, 0, 0, 8,
+                            vertical ? 0x52 : 0x51, 0, 0, 0x10,
+                        ]),
+                        to: framebuffer)
+                    let base = framebuffer.getPixels(
+                        x: x, y: y, width: copiedWidth, height: copiedHeight)
+                    XCTAssertEqual(
+                        framebuffer.getPixels(
+                            x: destX, y: destY, width: copiedWidth, height: copiedHeight),
+                        base,
+                        "Initial source \(x),\(y), vertical copy: \(vertical)")
+
+                    // Refine the source, then repeat the copy into the related tile.
+                    try decoder.render(
+                        rect: rect,
+                        payload: Data([0, 0, 0, 5, 1, 0, 0, 0x40, 0xa8]),
+                        to: framebuffer)
+                    let refined = framebuffer.getPixels(
+                        x: x, y: y, width: copiedWidth, height: copiedHeight)
+                    XCTAssertNotEqual(refined, base)
+                    XCTAssertEqual(
+                        framebuffer.getPixels(
+                            x: destX, y: destY, width: copiedWidth, height: copiedHeight),
+                        refined,
+                        "Source (\(x),\(y)), vertical copy: \(vertical)")
+                }
+            }
+        }
     }
 
     func testType1CopyAtPartialRectRowUsesPreviousCommandTileGeneration() throws {
@@ -3615,6 +3702,19 @@ final class TouchInputHandlerTests: XCTestCase {
     ) {
         XCTAssertEqual(point.x, x, accuracy: 0.0001, file: file, line: line)
         XCTAssertEqual(point.y, y, accuracy: 0.0001, file: file, line: line)
+    }
+
+    func testDirectTouchQueuePreservesPressAndLift() {
+        var queue = SessionInputQueue()
+        func sample(_ x: Double, down: Bool = true) -> SessionInputEvent {
+            .directTouch(AppleDirectTouch(displayID: 7, contacts: [
+                .init(id: 0, x: x, y: 0.5, phase: down ? .touching : .lifted)!
+            ])!)
+        }
+        for event in [sample(0), sample(0.1), sample(0.9), sample(1, down: false), sample(0)] {
+            queue.enqueue(event)
+        }
+        XCTAssertEqual(queue.pending, [sample(0), sample(0.9), sample(1, down: false), sample(0)])
     }
 
     func testInputQueueCoalescesStalePointerPositionsButKeepsRunStart() {

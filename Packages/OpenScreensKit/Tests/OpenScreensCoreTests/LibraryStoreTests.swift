@@ -606,10 +606,10 @@ struct LibraryStoreTests {
         store.delete(doomed.id)
 
         store.saveNow()
-        #expect(store.lastError == nil)
+        #expect(store.problem == nil)
 
         let reopened = LibraryStore(fileURL: file, backupsDirectory: nil)
-        #expect(reopened.lastError == nil)
+        #expect(reopened.damagedFile == nil)
         #expect(reopened.computers.map(\.name) == ["Studio", "Server"])
         #expect(reopened.groups.map(\.name) == ["Home"])
         #expect(reopened.favorites.map(\.name) == ["Studio"])
@@ -659,7 +659,7 @@ struct LibraryStoreTests {
 
         let saved = try LibraryDocument.decode(Data(contentsOf: file))
         #expect(saved.computers.map(\.name) == ["Studio"])
-        #expect(store.lastError == nil)
+        #expect(store.problem == nil)
     }
 
     @Test func aMissingFileIsAnEmptyLibrary() throws {
@@ -668,7 +668,7 @@ struct LibraryStoreTests {
 
         #expect(store.computers.isEmpty)
         #expect(store.groups.isEmpty)
-        #expect(store.lastError == nil)
+        #expect(store.problem == nil)
         #expect(scratch.contents.isEmpty)
     }
 
@@ -688,13 +688,104 @@ struct LibraryStoreTests {
         })
         #expect(aside.pathExtension == "json")
         #expect(try Data(contentsOf: aside) == unreadable)
-        #expect(try #require(store.lastError).contains(aside.lastPathComponent))
+        #expect(store.damagedFile?.lastPathComponent == aside.lastPathComponent)
 
         // Carrying on starts a new file and leaves the old one for recovery.
         store.add(Computer(name: "Studio", host: "studio.local"))
         store.saveNow()
         #expect(try LibraryDocument.decode(Data(contentsOf: file)).computers.count == 1)
         #expect(try Data(contentsOf: aside) == unreadable)
+
+        // That the new one could be saved is not news of the old one.
+        #expect(store.damagedFile?.lastPathComponent == aside.lastPathComponent)
+        store.dismissDamagedFile()
+        #expect(store.damagedFile == nil)
+        #expect(LibraryStore(fileURL: file, backupsDirectory: nil).damagedFile == nil)
+    }
+
+    /// The file is as good as ever. It cannot be opened just now, as on an
+    /// iPhone that has not been unlocked since it was restarted.
+    @Test func aFileThatCannotBeOpenedIsLeftAloneAndTakenInLater() throws {
+        let scratch = try ScratchDirectory()
+        let file = scratch.file("Library.json")
+        let earlier = LibraryStore(fileURL: file, backupsDirectory: nil)
+        let studio = earlier.add(Computer(name: "Studio", host: "studio.local"))
+        earlier.saveNow()
+        let saved = try Data(contentsOf: file)
+        try setPermissions(0o000, of: file)
+
+        let store = LibraryStore(fileURL: file, backupsDirectory: nil)
+        var announced: LibraryDocument?
+        store.onChange = { announced = $0 }
+
+        #expect(store.computers.isEmpty)
+        #expect(store.damagedFile == nil)
+        guard case .cannotBeOpened(let reason) = store.problem else {
+            Issue.record("the problem is \(String(describing: store.problem))")
+            return
+        }
+        #expect(!reason.isEmpty)
+
+        // What is added meanwhile is not written over what is not known.
+        let laptop = store.add(Computer(name: "Laptop", host: "laptop.local"))
+        store.saveNow()
+        #expect(store.problem == .cannotBeOpened(reason))
+        #expect(scratch.contents.map(\.lastPathComponent) == ["Library.json"])
+        try setPermissions(0o600, of: file)
+        #expect(try Data(contentsOf: file) == saved)
+
+        store.saveNow()
+        #expect(store.problem == nil)
+        #expect(Set(store.computers.map(\.id)) == [studio.id, laptop.id])
+        #expect(announced == store.document, "sync was not told of what was in the file")
+        #expect(try LibraryDocument.decode(Data(contentsOf: file)) == store.document)
+        #expect(LibraryStore(fileURL: file, backupsDirectory: nil).document == store.document)
+    }
+
+    @Test func erasingIsNotUndoneByAFileThatCouldNotBeOpened() throws {
+        for erase in [LibraryStore.eraseAll, LibraryStore.eraseThisDeviceOnly] {
+            let scratch = try ScratchDirectory()
+            let file = scratch.file("Library.json")
+            let earlier = LibraryStore(fileURL: file, backupsDirectory: nil)
+            earlier.add(Computer(name: "Studio", host: "studio.local"))
+            earlier.saveNow()
+            try setPermissions(0o000, of: file)
+            let store = LibraryStore(fileURL: file, backupsDirectory: nil)
+            #expect(store.problem != nil)
+
+            erase(store)()
+            store.saveNow()
+
+            #expect(store.problem == nil)
+            #expect(LibraryStore(fileURL: file, backupsDirectory: nil).computers.isEmpty)
+        }
+    }
+
+    @Test func aDamagedFileThatCannotBePutAsideIsNotWrittenOver() throws {
+        let scratch = try ScratchDirectory()
+        let folder = try scratch.directory("Locked")
+        let file = folder.appending(path: "Library.json")
+        let damaged = Data("damaged".utf8)
+        try damaged.write(to: file)
+        try setPermissions(0o500, of: folder)
+        defer { try? setPermissions(0o700, of: folder) }
+
+        let store = LibraryStore(fileURL: file, backupsDirectory: nil)
+        store.add(Computer(name: "Studio", host: "studio.local"))
+        store.saveNow()
+        #expect(store.damagedFile == nil, "it was not put anywhere")
+        #expect(store.problem != nil)
+        #expect(try Data(contentsOf: file) == damaged)
+
+        try setPermissions(0o700, of: folder)
+        store.saveNow()
+        #expect(store.problem == nil)
+        #expect(try Data(contentsOf: #require(store.damagedFile)) == damaged)
+        #expect(try LibraryDocument.decode(Data(contentsOf: file)).computers.count == 1)
+    }
+
+    private func setPermissions(_ permissions: Int, of url: URL) throws {
+        try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: url.path)
     }
 
     @Test func aSaveThatFailsIsReportedAndRetried() throws {
@@ -704,12 +795,16 @@ struct LibraryStoreTests {
         store.add(Computer(name: "Studio", host: "studio.local"))
 
         store.saveNow()
-        #expect(store.lastError != nil)
+        guard case .cannotBeSaved(let reason) = store.problem else {
+            Issue.record("the problem is \(String(describing: store.problem))")
+            return
+        }
+        #expect(!reason.isEmpty)
 
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         store.saveNow()
-        #expect(store.lastError == nil)
+        #expect(store.problem == nil)
         #expect(try LibraryDocument.decode(Data(contentsOf: file)).computers.count == 1)
     }
 
@@ -779,6 +874,42 @@ struct LibraryStoreTests {
         #expect(store.groups.map(\.name) == ["Home"])
         #expect(store.computers(in: home.id).map(\.name) == ["Studio"])
         #expect(store.document.tombstones.isEmpty)
+    }
+
+    /// A backup says nothing of what nobody had chosen when it was made. What
+    /// was chosen since is not kept for that: restoring it brings back how
+    /// things were.
+    @Test(arguments: [LibraryStore.ImportStrategy.merge, .replace])
+    func importingABackupUndoesWhatItDoesNotMention(strategy: LibraryStore.ImportStrategy) throws {
+        let store = makeStore()
+        let servers = store.addGroup(named: "Servers")
+        let studio = store.add(Computer(name: "Studio", host: "studio.local"))
+        let backup = try store.exportBackup()
+
+        store.addGroupTag("SQL", to: servers.id)
+        store.update(studio.id) {
+            $0.settings.scrollSpeed = 3
+            $0.settings.usesNativeTouch = false
+            $0.settings.prefersHDR = true
+            $0.settings.windowsSound = .off
+            $0.settings.windowsMicrophone = true
+            $0.settings.commandStandIn = .leftOption
+        }
+        let elsewhere = store.document
+        try store.importBackup(backup, strategy: strategy)
+
+        for _ in 0..<2 {
+            let settings = try #require(store.computer(studio.id)?.settings)
+            #expect(settings.scrollSpeed == 1)
+            #expect(settings.usesNativeTouch)
+            #expect(!settings.prefersHDR)
+            #expect(settings.windowsSound == .thisDevice)
+            #expect(!settings.windowsMicrophone)
+            #expect(settings.commandStandIn == .off)
+            #expect(store.groupTags(for: servers.id).isEmpty)
+            // Nor does the copy another device still has bring it back.
+            store.merge(elsewhere)
+        }
     }
 
     @Test func aLibraryCanBeErasedAndThenRestoredFromItsExport() throws {
@@ -877,7 +1008,57 @@ struct LibraryStoreTests {
         #expect(announcements == 0)
     }
 
+    /// What had been erased was still in the automatic backups, and Settings
+    /// went on offering to restore it.
+    @Test func erasingLeavesNoCopyOfTheLibraryBehind() throws {
+        for erase in [LibraryStore.eraseAll, LibraryStore.eraseThisDeviceOnly] {
+            let scratch = try ScratchDirectory()
+            let backups = try scratch.directory("Backups")
+            let file = scratch.file("Library.json")
+            // One that was damaged, and one that began again after it.
+            try Data("damaged".utf8).write(to: file)
+            let store = LibraryStore(fileURL: file, backupsDirectory: backups)
+            try #require(store.damagedFile != nil)
+            store.add(Computer(name: "Studio", host: "studio.local"))
+            store.writeAutomaticBackupIfNeeded()
+            store.writeAutomaticBackupIfNeeded(now: .now.addingTimeInterval(86_400))
+            try #require(store.automaticBackups().count == 2)
+            // Put there by the user, and not the store's to remove.
+            try store.exportBackup().write(to: backups.appending(path: "My Computers.json"))
+
+            erase(store)()
+            store.saveNow()
+
+            #expect(store.damagedFile == nil)
+            let left = try FileManager.default.contentsOfDirectory(
+                atPath: file.deletingLastPathComponent().path)
+            #expect(Set(left) == ["Backups", "Library.json"])
+            #expect(try FileManager.default.contentsOfDirectory(atPath: backups.path) == ["My Computers.json"])
+        }
+    }
+
     // MARK: - Clocks that disagree
+
+    /// Settings put back to their defaults say nothing about native touch,
+    /// which is also how an older version writes them. Here somebody chose
+    /// it, and a copy from before is not to undo that.
+    @Test func settingsPutBackToTheirDefaultsAreAChoice() throws {
+        let store = LibraryStore(fileURL: nil, backupsDirectory: nil)
+        let studio = store.add(Computer(name: "Studio", host: "studio.local"))
+        store.update(studio.id) { $0.settings.usesNativeTouch = false }
+        let before = store.document
+
+        store.update(studio.id) { $0.settings = ConnectionSettings() }
+        #expect(store.computer(studio.id)?.settings.usesNativeTouch == true)
+        store.merge(before)
+        #expect(store.computer(studio.id)?.settings.usesNativeTouch == true)
+
+        // One that never had an answer is not given one by an edit.
+        let mini = store.add(Computer(name: "Mini", host: "mini.local"))
+        store.update(mini.id) { $0.notes = "in the cupboard" }
+        let record = try JSONEncoder().encode(try #require(store.computer(mini.id)?.settings))
+        #expect(!String(decoding: record, as: UTF8.self).contains("nativeTouch"))
+    }
 
     /// A copy stamped by a clock running ahead of this one must not outrank
     /// the edit made to it here.
@@ -1046,7 +1227,7 @@ struct LibraryStoreTests {
 
         store.writeAutomaticBackupIfNeeded(now: today)
         #expect(fileNames(in: backups) == [backupName(for: yesterday), backupName(for: today)])
-        #expect(store.lastError == nil)
+        #expect(store.backupError == nil)
 
         // A backup is a complete library that can be imported again.
         let newest = try #require(store.automaticBackups().first { $0.computerCount == 2 })
@@ -1078,6 +1259,44 @@ struct LibraryStoreTests {
         #expect(fileNames(in: backups) == Set(expected))
         #expect(store.automaticBackups().map(\.url.lastPathComponent) == expected.reversed())
         #expect(store.automaticBackups().map(\.date) == days.suffix(10).reversed())
+    }
+
+    /// The oldest was found by reading them all. One that could not be read
+    /// was passed over, and stayed for good.
+    @Test func aDamagedBackupIsRemovedWhenItsTimeHasCome() throws {
+        let scratch = try ScratchDirectory()
+        let backups = try scratch.directory("Backups")
+        let store = LibraryStore(fileURL: nil, backupsDirectory: backups)
+        store.add(Computer(name: "Studio", host: "studio.local"))
+        let days = try (0..<12).map { try noon(daysAgo: 20 - $0) }
+        for day in days.dropLast() {
+            store.writeAutomaticBackupIfNeeded(now: day)
+            if day == days[1] {
+                try Data("damaged".utf8).write(to: backups.appending(path: backupName(for: day)))
+            }
+        }
+
+        store.writeAutomaticBackupIfNeeded(now: days[11])
+
+        #expect(fileNames(in: backups) == Set(days.suffix(10).map(backupName(for:))))
+    }
+
+    /// A library somebody exported into the folder counted as one of the
+    /// copies, and went when it was the oldest.
+    @Test func onlyAutomaticBackupsAreTrimmed() throws {
+        let scratch = try ScratchDirectory()
+        let backups = try scratch.directory("Backups")
+        let store = LibraryStore(fileURL: nil, backupsDirectory: backups)
+        store.add(Computer(name: "Studio", host: "studio.local"))
+        let own = backups.appending(path: "Library before the move.json")
+        try store.exportBackup().write(to: own)
+        try FileManager.default.setAttributes([.modificationDate: noon(daysAgo: 60)], ofItemAtPath: own.path)
+
+        let days = try (0..<12).map { try noon(daysAgo: 20 - $0) }
+        for day in days { store.writeAutomaticBackupIfNeeded(now: day) }
+
+        #expect(fileNames(in: backups)
+            == Set(days.suffix(10).map(backupName(for:)) + [own.lastPathComponent]))
     }
 
     @Test func anEmptyLibraryIsNotBackedUp() throws {
@@ -1114,7 +1333,7 @@ struct LibraryStoreTests {
         store.writeAutomaticBackupIfNeeded()
 
         #expect(store.automaticBackups().isEmpty)
-        #expect(store.lastError == nil)
+        #expect(store.backupError == nil)
     }
 
     @Test func aBackupThatCannotBeWrittenIsReported() throws {
@@ -1125,6 +1344,13 @@ struct LibraryStoreTests {
 
         store.writeAutomaticBackupIfNeeded()
 
-        #expect(store.lastError != nil)
+        #expect(store.backupError != nil)
+        // The library itself is no worse for it.
+        #expect(store.problem == nil)
+
+        try FileManager.default.createDirectory(at: missing, withIntermediateDirectories: true)
+        store.writeAutomaticBackupIfNeeded()
+        #expect(store.backupError == nil)
+        #expect(store.automaticBackups().count == 1)
     }
 }

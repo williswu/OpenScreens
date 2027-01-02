@@ -3,22 +3,58 @@ import SwiftUI
 
 /// Device-owner authentication for the optional app lock.
 enum BiometricGate {
-    /// What the device unlocks with, for labels: "Face ID", "Touch ID", …
-    static var methodName: LocalizedStringResource {
+    /// What the device unlocks with.
+    enum Method {
+        case faceID, touchID, opticID, biometrics
+        /// The password of the account on a Mac.
+        case password
+        /// The passcode of an iPhone or iPad.
+        case passcode
+    }
+
+    static var method: Method {
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
             #if os(macOS)
-            return LocalizedStringResource("Your Password")
+            return .password
             #else
-            return LocalizedStringResource("Your Passcode")
+            return .passcode
             #endif
         }
         switch context.biometryType {
-        case .faceID: return LocalizedStringResource("Face ID")
-        case .touchID: return LocalizedStringResource("Touch ID")
-        case .opticID: return LocalizedStringResource("Optic ID")
-        default: return LocalizedStringResource("Biometrics")
+        case .faceID: return .faceID
+        case .touchID: return .touchID
+        case .opticID: return .opticID
+        default: return .biometrics
+        }
+    }
+
+    // Each label is a whole one. With the name of the method put into a
+    // sentence, a language that words or spaces it differently around each
+    // name could not say it.
+
+    /// The button that unlocks the app: "Unlock with Face ID", …
+    static var unlockTitle: String {
+        switch method {
+        case .faceID: String(localized: "Unlock with Face ID")
+        case .touchID: String(localized: "Unlock with Touch ID")
+        case .opticID: String(localized: "Unlock with Optic ID")
+        case .biometrics: String(localized: "Unlock with Biometrics")
+        case .password: String(localized: "Unlock with Your Password")
+        case .passcode: String(localized: "Unlock with Your Passcode")
+        }
+    }
+
+    /// The switch that turns the lock on: "Require Face ID to Open", …
+    static var requirementTitle: String {
+        switch method {
+        case .faceID: String(localized: "Require Face ID to Open")
+        case .touchID: String(localized: "Require Touch ID to Open")
+        case .opticID: String(localized: "Require Optic ID to Open")
+        case .biometrics: String(localized: "Require Biometrics to Open")
+        case .password: String(localized: "Require Your Password to Open")
+        case .passcode: String(localized: "Require Your Passcode to Open")
         }
     }
 
@@ -68,7 +104,7 @@ public final class AppLock {
         guard !isUnlocked, !isAuthenticating else { return }
         isAuthenticating = true
         defer { isAuthenticating = false }
-        if await BiometricGate.authenticate(reason: "Unlock your computers") {
+        if await BiometricGate.authenticate(reason: String(localized: "Unlock your computers")) {
             isUnlocked = true
         }
     }
@@ -79,42 +115,69 @@ extension AppModel {
     public var isLocked: Bool {
         settings.requiresAuthentication && !lock.isUnlocked
     }
+
+    /// Whether the app is to be locked once it has left the screen. It is
+    /// not while a session runs: whoever leaves one to look something up
+    /// comes back to it.
+    var locksOnceLeft: Bool {
+        settings.requiresAuthentication && sessions.sessions.isEmpty
+    }
+
+    fileprivate func unlockIfNeeded() async {
+        guard isLocked else { return }
+        await lock.unlock()
+    }
 }
 
 /// Covers its content until the device owner has authenticated.
 struct AppLockModifier: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    /// Whether the owner has been asked for since the app came to the screen.
+    @State private var hasAsked = false
 
     func body(content: Content) -> some View {
         content
+            #if os(macOS)
             .overlay {
                 if model.isLocked {
-                    lockScreen
+                    LockScreen()
                         .transition(.opacity)
                 }
             }
             .animation(.smooth(duration: 0.25), value: model.isLocked)
-            .task { await unlockIfNeeded() }
-            #if os(iOS)
-            .onChange(of: scenePhase) { _, phase in
-                switch phase {
-                case .background:
-                    // Lock again once the app has really gone away, not for
-                    // every momentary loss of focus.
-                    if model.settings.requiresAuthentication, model.sessions.sessions.isEmpty {
-                        model.lock.lock()
-                    }
-                case .active:
-                    Task { await unlockIfNeeded() }
-                default:
-                    break
-                }
+            .task { await model.unlockIfNeeded() }
+            #else
+            // The app switcher shows a window as it was when it left. That
+            // may be long before the last one has, which locks the app.
+            .frontmost(isPresented: model.isLocked, onceLeft: model.locksOnceLeft) {
+                LockScreen()
+                    .environment(model)
+            }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                // Once each time the app comes to the screen, and not each
+                // time it is active. Being asked for a face or a passcode
+                // takes that from the app, and Cancel gives it back: asked
+                // for again at once, nobody could get past it.
+                if phase == .background { hasAsked = false }
+                guard phase == .active, !hasAsked else { return }
+                hasAsked = true
+                Task { await model.unlockIfNeeded() }
+            }
+            .onAppLeave {
+                // Lock again once the app has really gone away, not for
+                // every momentary loss of focus.
+                if model.locksOnceLeft { model.lock.lock() }
             }
             #endif
     }
+}
 
-    private var lockScreen: some View {
+/// What is seen of the app while it is locked.
+private struct LockScreen: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
         ZStack {
             Rectangle()
                 .fill(.regularMaterial)
@@ -125,20 +188,15 @@ struct AppLockModifier: ViewModifier {
                     .foregroundStyle(.secondary)
                 Text("OpenScreens Is Locked")
                     .font(.title2.weight(.semibold))
-                Button(String(localized: "Unlock with \(BiometricGate.methodName)")) {
-                    Task { await unlockIfNeeded() }
+                Button(BiometricGate.unlockTitle) {
+                    Task { await model.unlockIfNeeded() }
                 }
-                .buttonStyle(.glassProminent)
+                .glassProminentButtonStyle()
                 .controlSize(.large)
                 .disabled(model.lock.isAuthenticating)
             }
             .padding(32)
         }
-    }
-
-    private func unlockIfNeeded() async {
-        guard model.isLocked else { return }
-        await model.lock.unlock()
     }
 }
 

@@ -13,15 +13,20 @@ public enum WindowID {
 /// Every scene of the Mac app: the library, one window per session, and
 /// Settings. The app target only has to create the model and return this.
 public struct OpenScreensScenes: Scene {
+    @Environment(\.openWindow) private var openWindow
     private let model: AppModel
 
     public init(model: AppModel) {
         self.model = model
+        // Let AppKit offer Show Tab Bar, Merge All Windows and tab dragging
+        // for session windows. Non-session windows opt out individually.
+        NSWindow.allowsAutomaticWindowTabbing = true
     }
 
     public var body: some Scene {
         Window("OpenScreens", id: WindowID.library) {
             LibraryView()
+                .disallowsWindowTabbing()
                 .updateNotices()
                 .appLock()
                 .environment(model)
@@ -33,13 +38,10 @@ public struct OpenScreensScenes: Scene {
                     // there is nothing new.
                     model.becomeActive()
                 }
-                .onReceive(NotificationCenter.default.publisher(
-                    for: NSApplication.willTerminateNotification)) { _ in
-                    model.resignActive()
-                }
                 .task {
                     model.becomeActive()
                 }
+                .onWindowVisibilityChange { model.isLibraryVisible = $0 }
         }
         .defaultSize(width: 980, height: 640)
         // Always start with the library on screen, whichever windows were
@@ -47,6 +49,15 @@ public struct OpenScreensScenes: Scene {
         .defaultLaunchBehavior(.presented)
         .commands {
             LibraryCommands(model: model)
+        }
+        .onChange(of: model.pendingLink) {
+            // The library takes a link in as soon as it sees it. One that is
+            // still there after a moment has found its window closed, or the
+            // app locked.
+            Task {
+                try? await Task.sleep(for: .milliseconds(50))
+                openWaitingLink()
+            }
         }
 
         WindowGroup(id: WindowID.session, for: RemoteSession.ID.self) { $sessionID in
@@ -63,6 +74,7 @@ public struct OpenScreensScenes: Scene {
         WindowGroup("Files", id: WindowID.files, for: Computer.self) { $computer in
             if let computer {
                 FileBrowserView(computer: computer)
+                    .disallowsWindowTabbing()
                     .appLock()
                     .environment(model)
                     .frame(minWidth: 520, minHeight: 360)
@@ -87,6 +99,22 @@ public struct OpenScreensScenes: Scene {
         ) {
             MenuBarContent()
                 .environment(model)
+        }
+    }
+
+    private func openWaitingLink() {
+        switch model.pendingLink {
+        case .computer(let id) where !model.isLocked:
+            // As from the menu bar, where the library stays closed as well.
+            model.pendingLink = nil
+            guard let computer = model.library.computer(id) else { return }
+            openWindow(id: WindowID.session, value: model.sessions.open(computer).id)
+        case .some:
+            // Whether to connect to an address is the library's to ask, and
+            // it is where the app is unlocked.
+            openWindow(id: WindowID.library)
+        case nil:
+            break
         }
     }
 }
@@ -152,20 +180,39 @@ struct SessionWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismissWindow) private var dismissWindow
     let sessionID: RemoteSession.ID?
+    @State private var isFullScreen = false
 
     var body: some View {
         if let session = model.sessions.session(sessionID) {
             SessionView(session: session) {
                 close(session)
             }
+            // Where the toolbar is not there to say it.
+            .overlay(alignment: .top) {
+                if isFullScreen, !model.settings.alwaysShowsToolbarInFullScreen {
+                    MicrophoneBadge(session: session)
+                        .padding(.top, 6)
+                }
+            }
+            .animation(.smooth(duration: 0.25), value: session.microphoneUse)
+            .onWindowFullScreenChange { isFullScreen = $0 }
             .navigationTitle(session.computer.displayName)
             .navigationSubtitle(subtitle(for: session))
-            .toolbar {
-                SessionToolbar(session: session)
-            }
+            .sessionToolbar(for: session)
+            // In full screen the remote screen gets all of it: the title and
+            // toolbar come back with the menu bar when the pointer goes to
+            // the top, unless they are to stay.
+            .windowToolbarFullScreenVisibility(
+                model.settings.alwaysShowsToolbarInFullScreen ? .visible : .onHover)
             .focusedSceneValue(\.activeSession, session)
+            .keepsDisplayAwake(session.isConnected && model.settings.keepsDisplayAwake)
             .frame(minWidth: 480, minHeight: 320)
-            .onDisappear {
+            // Close the session only when the window itself closes, never when
+            // switching to another tab in the same window.
+            .sessionWindowTabbing(
+                opensInTabs: model.settings.opensSessionsInTabs,
+                tabToolTip: session.isDemo ? session.computer.displayName : session.computer.displayAddress
+            ) {
                 model.sessions.close(session)
             }
         } else {
@@ -181,8 +228,8 @@ struct SessionWindow: View {
         switch session.phase {
         case .connected:
             let size = session.remoteSize
-            guard size.width > 0 else { return String(localized: session.activeQuality.title) }
-            return "\(String(localized: session.activeQuality.title)) — \(Int(size.width)) × \(Int(size.height))"
+            guard size.width > 0 else { return session.modeTitle }
+            return "\(session.modeTitle) — \(Int(size.width)) × \(Int(size.height))"
         case .connecting, .idle: return String(localized: "Connecting…")
         case .reconnecting: return String(localized: "Reconnecting…")
         case .awaitingCredentials: return String(localized: "Waiting for sign in")
@@ -190,6 +237,7 @@ struct SessionWindow: View {
             return prompt.subject == .sshServer
                 ? String(localized: "Verifying the SSH server")
                 : String(localized: "Verifying the computer")
+        case .awaitingSessionChoice: return String(localized: "Choosing a session")
         case .failed: return String(localized: "Not connected")
         case .ended: return ""
         }

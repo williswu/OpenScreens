@@ -52,12 +52,14 @@ public actor SFTPClient {
     /// The requests to open something that were given up on and may yet be
     /// answered, by ID.
     private var abandonedOpens: [UInt32: AbandonedOpen] = [:]
+    /// Those waiting for the last of these to be answered.
+    private var waitingForAbandonedOpens: [CheckedContinuation<Void, Never>] = []
     private var pendingVersion: CheckedContinuation<UInt32, any Error>?
     /// Whether the server renames over a file that exists when asked to
     /// (`posix-rename@openssh.com`).
     private var supportsPOSIXRename = false
     /// Why the session is over, once it is. Every later request fails with it.
-    private var ending: SFTPError?
+    public private(set) var ending: SFTPError?
 
     /// How long the server may stay silent before the requests waiting on it
     /// are given up on. Set from the connection's timeout when the session
@@ -144,7 +146,7 @@ public actor SFTPClient {
         var prefix = try await stream.read(exactly: MemoryLayout<UInt32>.size)
             .makeBuffer(allocator: allocator)
         guard let length = prefix.readInteger(as: UInt32.self) else {
-            throw SFTPError.invalidResponse("a truncated packet")
+            throw SFTPError.invalidResponse(String(localized: "a truncated packet", comment: "Completes “The server sent an invalid response: …”"))
         }
         try SFTPPacketCodec.validate(length: length)
         let body = try await stream.read(exactly: Int(length)).makeBuffer(allocator: allocator)
@@ -169,14 +171,21 @@ public actor SFTPClient {
         // A reply nobody is waiting for answers a request that was given up
         // on: its task was cancelled, or its time ran out. It is dropped,
         // unless it says that the server went on to open something.
-        guard let opening = abandonedOpens.removeValue(forKey: id),
-              case .handle(_, let handle) = packet else { return }
-        switch opening {
-        case .close:
-            discard(handle)
-        case .closeAndRemove(let path):
-            discard(handle, removing: path)
+        guard let opening = abandonedOpens.removeValue(forKey: id) else { return }
+        if case .handle(_, let handle) = packet {
+            switch opening {
+            case .close:
+                discard(handle)
+            case .closeAndRemove(let path):
+                discard(handle, removing: path)
+            }
         }
+        if abandonedOpens.isEmpty { endWaitForAbandonedOpens() }
+    }
+
+    private func endWaitForAbandonedOpens() {
+        for waiting in waitingForAbandonedOpens { waiting.resume() }
+        waitingForAbandonedOpens.removeAll()
     }
 
     private func failVersionExchange(with error: any Error) {
@@ -193,6 +202,7 @@ public actor SFTPClient {
         }
         pendingReplies.removeAll()
         abandonedOpens.removeAll()
+        endWaitForAbandonedOpens()
         watchdog?.cancel()
         watchdog = nil
         failVersionExchange(with: reason)
@@ -326,6 +336,19 @@ public actor SFTPClient {
         }
     }
 
+    /// Returns once the server has tidied up after what was given up on, or
+    /// the session is over. For whoever is about to close the connection, and
+    /// has a limit to how long that is waited for.
+    public func finishDiscarding() async {
+        // What was still to be opened is discarded once it has been.
+        if !abandonedOpens.isEmpty {
+            await withCheckedContinuation { waitingForAbandonedOpens.append($0) }
+        }
+        // The requests to tidy up went out before this one, and a server
+        // does what it is asked in turn: its answer says that they are done.
+        _ = try? await realPath(".")
+    }
+
     /// Checks the reply to a request that only succeeds or fails.
     private func expectSuccess(_ reply: SFTPPacket) throws {
         guard case .status(_, .ok, _, _) = reply else {
@@ -339,7 +362,7 @@ public actor SFTPClient {
         if case .status(_, let code, let message, _) = reply, code != .ok {
             return .status(code: code, message: message)
         }
-        return .invalidResponse("a reply that does not fit the request")
+        return .invalidResponse(String(localized: "a reply that does not fit the request", comment: "Completes “The server sent an invalid response: …”"))
     }
 
     // MARK: Paths
@@ -353,7 +376,7 @@ public actor SFTPClient {
             throw Self.failure(for: reply)
         }
         guard let path = entry.filename else {
-            throw SFTPError.invalidResponse("a path that is not UTF-8")
+            throw SFTPError.invalidResponse(String(localized: "a path that is not UTF-8", comment: "Completes “The server sent an invalid response: …”"))
         }
         return path
     }
@@ -429,8 +452,9 @@ public actor SFTPClient {
                         throw SFTPError.tooManyEntries(limit: Self.maximumListingEntries)
                     }
                     guard listedBytes <= Self.maximumListingBytes else {
-                        throw SFTPError.invalidResponse(
-                            "a folder listing of more than \(Self.maximumListingBytes / (1024 * 1024)) MB")
+                        throw SFTPError.invalidResponse(String(
+                            localized: "a folder listing of more than \(String(Self.maximumListingBytes / (1024 * 1024))) MB",
+                            comment: "Completes “The server sent an invalid response: …”"))
                     }
                     for entry in batch {
                         // A name that is not text cannot be shown, and cannot
@@ -691,8 +715,9 @@ public actor SFTPClient {
             // would be written over the place of the chunk after it, and
             // would let the server decide how much is held here at once.
             guard data.readableBytes <= length else {
-                throw SFTPError.invalidResponse(
-                    "\(data.readableBytes) bytes in answer to a read of \(length)")
+                throw SFTPError.invalidResponse(String(
+                    localized: "\(String(data.readableBytes)) bytes in answer to a read of \(String(length))",
+                    comment: "Completes “The server sent an invalid response: …”"))
             }
             return data
         case .status(_, .endOfFile, _, _):

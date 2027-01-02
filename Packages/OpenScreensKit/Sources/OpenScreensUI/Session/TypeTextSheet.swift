@@ -37,7 +37,7 @@ struct TypeTextSheet: View {
 
                 Toggle("Press Return Afterwards", isOn: $pressesReturn)
 
-                Text(String(localized: "The text is typed on \(session.computer.displayName) wherever its cursor is."))
+                Text("The text is typed on \(session.computer.displayName) wherever its cursor is.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -51,7 +51,12 @@ struct TypeTextSheet: View {
                     Button("Cancel", role: .cancel) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Type") {
+                    // Not the "Type" that names a kind of thing, which
+                    // other languages say with another word.
+                    Button(LocalizedStringResource(
+                        "Type (verb)", defaultValue: "Type",
+                        comment: "A button that types the text on the remote computer.")
+                    ) {
                         send()
                     }
                     .disabled(text.isEmpty || !session.canSendInput)

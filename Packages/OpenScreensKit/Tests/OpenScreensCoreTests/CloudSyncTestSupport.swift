@@ -125,6 +125,35 @@ final class InMemoryCloudStore: KeyValueCloudStore {
     }
 }
 
+/// A computer or group as a version before 1.7.0 writes it after reading it:
+/// without the keys that version does not know, and with the date it found.
+func asWrittenBeforeGroupTags(_ record: Data, modifiedAt: Date? = nil) throws -> Data {
+    try asWritten(record, without: ["nativeTouch", "tags"] + cameLater, modifiedAt: modifiedAt)
+}
+
+/// The same as 1.7.1 writes it, which knows of all that came before HDR.
+func asWrittenBeforeHDR(_ record: Data, modifiedAt: Date? = nil) throws -> Data {
+    try asWritten(record, without: cameLater, modifiedAt: modifiedAt)
+}
+
+/// The keys of the settings that came after 1.7.1.
+private let cameLater = ["hdr", "rdpSound", "rdpMicrophone", "standInForCommand"]
+
+private func asWritten(_ record: Data, without unknown: [String], modifiedAt: Date?) throws -> Data {
+    var fields = try #require(try JSONSerialization.jsonObject(with: record) as? [String: Any])
+    if var settings = fields["settings"] as? [String: Any] {
+        // A computer's own tags have always been there.
+        for key in unknown { settings[key] = nil }
+        fields["settings"] = settings
+    } else {
+        for key in unknown { fields[key] = nil }
+    }
+    if let modifiedAt {
+        fields["modifiedAt"] = modifiedAt.timeIntervalSinceReferenceDate
+    }
+    return try JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
+}
+
 extension NotificationCenter {
     /// Posts what the key-value store posts when its contents were changed
     /// from outside.
@@ -199,6 +228,12 @@ final class SimulatedCloud {
         let device = SimulatedDevice(syncEnabled: syncEnabled)
         devices.append(device)
         return device
+    }
+
+    /// Changes a record in iCloud itself, as a device that is not simulated
+    /// here would.
+    func rewrite(_ key: String, _ change: (Data) throws -> Data) rethrows {
+        if let record = server[key] { server[key] = try change(record) }
     }
 
     /// One round trip: every device uploads what it changed, then every

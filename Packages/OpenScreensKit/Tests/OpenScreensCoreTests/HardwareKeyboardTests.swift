@@ -49,6 +49,28 @@ struct HardwareKeyboardMacTests {
         #expect(keyboard.modifierChanged(.leftOption, isDown: false) == [up(Keysym.metaLeft)])
     }
 
+    /// ⌘Q and ⌥⌘D as an iPad's keyboard gives them with the left Option key
+    /// in place of ⌘: with what Option types, as it does not know better.
+    @Test func optionInPlaceOfCommandMakesAShortcut() {
+        var keyboard = keyboard()
+        let command = CommandStandIn.leftOption.meaning(of: .leftOption)
+        #expect(keyboard.modifierChanged(command, isDown: true) == [down(Keysym.superLeft)])
+        #expect(keyboard.keyDown(letter("q", key: 12, option: "œ")) == [down(keysym("q"))])
+        #expect(keyboard.keyUp(key: 12) == [up(keysym("q"))])
+        let option = CommandStandIn.leftOption.meaning(of: .rightOption)
+        #expect(keyboard.modifierChanged(option, isDown: true) == [down(Keysym.metaRight)])
+        #expect(keyboard.keyDown(letter("d", key: 2, option: "∂")) == [down(keysym("d"))])
+        #expect(keyboard.releaseAll() == [up(keysym("d")), up(Keysym.superLeft), up(Keysym.metaRight)])
+    }
+
+    @Test func onlyTheKeyThatWasChosenStandsInForCommand() {
+        for key in ModifierKey.allCases {
+            #expect(CommandStandIn.off.meaning(of: key) == key)
+            #expect(CommandStandIn.leftOption.meaning(of: key) == (key == .leftOption ? .leftCommand : key))
+            #expect(CommandStandIn.rightOption.meaning(of: key) == (key == .rightOption ? .rightCommand : key))
+        }
+    }
+
     @Test func aDeadKeySendsNothingUntilItsLetterArrives() {
         var keyboard = keyboard()
         _ = keyboard.modifierChanged(.leftOption, isDown: true)
@@ -209,6 +231,29 @@ struct HardwareKeyboardStandardTests {
         #expect(keyboard.keyDown(letter("q", key: 12, option: "@")) == [down(keysym("@"))])
         #expect(keyboard.keyUp(key: 12) == [up(keysym("@"))])
         #expect(keyboard.modifierChanged(.leftOption, isDown: false).isEmpty)
+    }
+
+    /// Over Remote Desktop every key carries its place, so a shortcut can
+    /// be sent as the key there; the keysym still says what it types.
+    @Test func remoteDesktopIsToldWhereEachKeyIs() {
+        var keyboard = HardwareKeyboard(configuration: .init(
+            remoteIsMac: false, takesKeyCodes: true, attachesKeyCodes: true,
+            convention: .standard))
+        // An AZERTY 'a' is where a US keyboard has 'q'.
+        #expect(keyboard.keyDown(letter("a", key: 12, code: 0x0C)) == [down(keysym("a"), code: 0x0C)])
+        #expect(keyboard.keyUp(key: 12) == [up(keysym("a"), code: 0x0C)])
+        // Option still types a symbol, and the place goes with it.
+        #expect(keyboard.modifierChanged(.leftOption, isDown: true).isEmpty)
+        #expect(keyboard.keyDown(letter("q", key: 13, code: 0x0C, option: "@")) == [down(keysym("@"), code: 0x0C)])
+    }
+
+    @Test func keyPositionsOverRemoteDesktopSendEveryKeyByItsPlace() {
+        var keyboard = HardwareKeyboard(configuration: .init(
+            remoteIsMac: false, takesKeyCodes: true, attachesKeyCodes: true, mode: .keystrokes,
+            convention: .standard))
+        // Option is Alt at once, and goes as the key in its place.
+        #expect(keyboard.modifierChanged(.leftOption, isDown: true) == [down(Keysym.altLeft, code: 58)])
+        #expect(keyboard.keyDown(letter("a", code: 0x00)).last?.keyCode == 0x00)
     }
 
     @Test func theEuroSignIsTypedToo() {

@@ -14,6 +14,25 @@ final class TransportSessionScriptedTests: XCTestCase {
     ]
 
     func testPasswordOnlyHighPerformanceSelectsConsoleBeforeMatchClientMedia() async throws {
+        try await verifyPasswordStartup(sized: false, supportsVirtual: false)
+    }
+
+    func testOpeningVirtualDisplayWaitsForInitialMediaBeforeSendingCommand29() async throws {
+        try await verifyPasswordStartup(sized: true, supportsVirtual: true)
+        try await verifyPasswordStartup(sized: true, supportsVirtual: false)
+    }
+
+    func testHDRModeFromAVCPortMessage() async throws {
+        try await verifyPasswordStartup(sized: true, supportsVirtual: true, requestsHDR: true, flags: 3, expectedModes: 9)
+        try await verifyPasswordStartup(sized: false, supportsVirtual: false, requestsHDR: true, flags: 3, expectedModes: 9)
+        try await verifyPasswordStartup(sized: false, supportsVirtual: false, requestsHDR: true, flags: 1, expectedModes: 1)
+        try await verifyPasswordStartup(sized: false, supportsVirtual: false, requestsHDR: false, flags: 3, expectedModes: 1)
+    }
+
+    private func verifyPasswordStartup(
+        sized: Bool, supportsVirtual: Bool, requestsHDR: Bool = false,
+        flags: UInt8 = 1, expectedModes: UInt64 = 1
+    ) async throws {
         let encodings: [Encoding] = [
             .appleH264, .mediaStreamOffer, .serverDisplayInfo, .raw,
         ]
@@ -24,10 +43,11 @@ final class TransportSessionScriptedTests: XCTestCase {
         serverBytes.append(Self.appleServerInitMessage(
             width: 2880,
             height: 1800,
-            name: "Password Only Mac"))
+            name: "Password Only Mac",
+            serverCommands: supportsVirtual ? [AppleServerCapabilities.displayConfigurationCommand] : []))
         serverBytes.append(Self.appleSessionActionAdvertisement(
             allowedActions: 0x0000_000f,
-            machineName: "Password Only Mac"))
+            consoleUser: "Password Only Mac"))
         serverBytes.append(contentsOf: [
             0x00, 0x50, // 80-byte result
             0x00, 0x01, // protocol version
@@ -42,12 +62,21 @@ final class TransportSessionScriptedTests: XCTestCase {
             port: fixture.port,
             password: "vnc-password",
             preferredEncodings: encodings,
-            requestsVirtualDisplays: true)
+            requestsVirtualDisplays: true, requestsHDR: requestsHDR)
 
+        if sized {
+            _ = try await session.requestRemoteDisplaySize(
+                pixelWidth: 2048, pixelHeight: 1440, pointWidth: 1024, pointHeight: 720)
+        }
         try await session.connect()
 
+        // Never send command 29 (HandleSetDisplayConfiguration) before
+        // SetPixelFormat and SetEncodings: screensharingd handles command 29
+        // synchronously on its single select/accept loop before Pro Mode or
+        // screen monitoring are active, blocking media negotiation and new
+        // viewer connections if WindowServer display reconfiguration is slow.
         var expectedAfterAuth = Data([0xc1])
-        expectedAfterAuth.append(Self.appleConsoleSessionSelectionMessage())
+        expectedAfterAuth.append(Self.appleSessionSelectionMessage())
         expectedAfterAuth.append(ClientMessage.setPixelFormat(.bgra8888).serialize())
         expectedAfterAuth.append(ClientMessage.setEncodings(encodings).serialize())
         expectedAfterAuth.append(ClientMessage.framebufferUpdateRequest(
@@ -77,6 +106,8 @@ final class TransportSessionScriptedTests: XCTestCase {
             atLeast: expectedCount + 1,
             timeout: .milliseconds(200))
         XCTAssertNil(unexpectedExtraBytes)
+        let awaitingBeforeMessageOne = await session.isAwaitingAppleMediaAnswer
+        XCTAssertFalse(awaitingBeforeMessageOne)
 
         var mediaMessageOne = Data(repeating: 0, count: 36)
         mediaMessageOne[1] = 1 // version 1
@@ -85,6 +116,7 @@ final class TransportSessionScriptedTests: XCTestCase {
         mediaMessageOne[9] = UInt8(fixture.port & 0xff)
         mediaMessageOne[14] = UInt8(fixture.port >> 8)
         mediaMessageOne[15] = UInt8(fixture.port & 0xff)
+        mediaMessageOne[19] = flags
         var framedMediaMessage = Data([0, UInt8(mediaMessageOne.count)])
         framedMediaMessage.append(mediaMessageOne)
         try fixture.sendServerBytes(Self.framebufferUpdate([(
@@ -107,6 +139,24 @@ final class TransportSessionScriptedTests: XCTestCase {
         XCTAssertEqual(mediaOffer?.videoStream1UDPPort, fixture.port)
         XCTAssertEqual(mediaOffer?.width, 2880)
         XCTAssertEqual(mediaOffer?.height, 1800)
+        let awaitingAfterMessageOne = await session.isAwaitingAppleMediaAnswer
+        XCTAssertTrue(awaitingAfterMessageOne)
+
+        // Inspect the actual type-28 reply, including the compressed screen offer.
+        let prefix = await fixture.waitForClientBytes(atLeast: expectedCount + 16)
+        let header = try XCTUnwrap(prefix)
+        XCTAssertEqual(header[expectedCount], 0x1c)
+        func length(at index: Int) -> Int {
+            Int(header[expectedCount + index]) << 8 | Int(header[expectedCount + index + 1])
+        }
+        let start = expectedCount + 0xdc + length(at: 10)
+        let end = start + length(at: 12)
+        let reply = await fixture.waitForClientBytes(atLeast: end)
+        let offer = try XCTUnwrap(reply).subdata(in: start..<end)
+        let plist = try PropertyListSerialization.propertyList(from: offer, format: nil) as? [String: Any]
+        let blob = try XCTUnwrap(plist?["avcMediaStreamNegotiatorMediaBlob"] as? Data)
+        let screen = try XCTUnwrap(ProtoMessage(zlibDecompress(blob)).message(5))
+        XCTAssertEqual(screen.varint(9), expectedModes)
 
         await session.disconnect()
     }
@@ -116,6 +166,14 @@ final class TransportSessionScriptedTests: XCTestCase {
     /// an offer, and the session key must not switch the control stream to
     /// encrypted records the server never agreed to.
     func testAppleSRPHighPerformanceWithoutOfferStaysPlaintext() async throws {
+        try await verifySRPStartup(fitted: false)
+    }
+
+    func testAppleSRPFittedDisplayDefersCommand29UntilInitialMedia() async throws {
+        try await verifySRPStartup(fitted: true)
+    }
+
+    private func verifySRPStartup(fitted: Bool) async throws {
         let encodings: [Encoding] = [
             .appleH264, .mediaStreamOffer, .serverDisplayInfo, .raw,
         ]
@@ -129,7 +187,12 @@ final class TransportSessionScriptedTests: XCTestCase {
             port: fixture.port,
             password: "secret",
             username: "kit",
-            preferredEncodings: encodings)
+            preferredEncodings: encodings,
+            requestsVirtualDisplays: fitted)
+        if fitted {
+            _ = try await session.requestRemoteDisplaySize(
+                pixelWidth: 2048, pixelHeight: 1440, pointWidth: 1024, pointHeight: 720)
+        }
         let connectTask = Task { try await session.connect() }
 
         let handshakePrefix = ProtocolVersion.apple.wireBytes().count + 1
@@ -148,7 +211,10 @@ final class TransportSessionScriptedTests: XCTestCase {
         let verified = try XCTUnwrap(srp.verify(a: proof.mpi(), m1: proof.opaque()))
         var reply = TestSRPServer.confirmationMessage(m2: verified.m2)
         reply.append(contentsOf: [0, 0, 0, 0])
-        reply.append(Self.appleServerInitMessage(width: 1280, height: 800, name: "wayshare"))
+        // 0x52, as a Mac nobody else is using sends: no session question.
+        reply.append(Self.appleServerInitMessage(
+            width: 1280, height: 800, name: "wayshare", flags: 0x52,
+            serverCommands: fitted ? [AppleServerCapabilities.displayConfigurationCommand] : []))
         try fixture.sendServerBytes(reply)
         try await connectTask.value
 
@@ -156,7 +222,8 @@ final class TransportSessionScriptedTests: XCTestCase {
         // request; snapshotting before it lands misreads it as message 28.
         let burstTail = ClientMessage.appleMediaStreamRequest.serialize()
             + ClientMessage.framebufferUpdateRequest(
-                incremental: false, x: 0, y: 0, width: 1280, height: 800).serialize()
+                incremental: false, x: 0, y: 0,
+                width: 1280, height: 800).serialize()
         let sentRequest = await Self.waitUntil {
             guard let sent = await fixture.waitForClientBytes(atLeast: afterStepThree) else {
                 return false
@@ -166,6 +233,13 @@ final class TransportSessionScriptedTests: XCTestCase {
         XCTAssertTrue(sentRequest)
         let beforeMessageOneBytes = await fixture.waitForClientBytes(atLeast: afterStepThree)
         let beforeMessageOne = try XCTUnwrap(beforeMessageOneBytes).count
+        if fitted {
+            let opening = try XCTUnwrap(beforeMessageOneBytes).dropFirst(afterStepThree + 1)
+            let prefix = ClientMessage.setPixelFormat(.bgra8888).serialize()
+                + ClientMessage.setEncodings(encodings).serialize()
+            XCTAssertTrue(opening.starts(with: prefix))
+            XCTAssertNotEqual(opening.first, AppleServerCapabilities.displayConfigurationCommand)
+        }
 
         var mediaMessageOne = Data(repeating: 0, count: 36)
         mediaMessageOne[1] = 1 // version 1
@@ -219,7 +293,7 @@ final class TransportSessionScriptedTests: XCTestCase {
         // by some hosts, is deliberately absent.
         serverBytes.append(Self.appleSessionActionAdvertisement(
             allowedActions: 0x0000_0005,
-            machineName: "Current Console Mac"))
+            consoleUser: "Current Console Mac"))
         serverBytes.append(contentsOf: [
             0x00, 0x50,
             0x00, 0x01,
@@ -241,7 +315,7 @@ final class TransportSessionScriptedTests: XCTestCase {
             + 1
             + 16
         var expectedAfterAuth = Data([0xc1])
-        expectedAfterAuth.append(Self.appleConsoleSessionSelectionMessage(action: 0))
+        expectedAfterAuth.append(Self.appleSessionSelectionMessage(action: 0))
         expectedAfterAuth.append(ClientMessage.setPixelFormat(.bgra8888).serialize())
         expectedAfterAuth.append(ClientMessage.setEncodings(encodings).serialize())
         expectedAfterAuth.append(ClientMessage.framebufferUpdateRequest(
@@ -272,7 +346,7 @@ final class TransportSessionScriptedTests: XCTestCase {
             name: "Rejected Session Mac"))
         serverBytes.append(Self.appleSessionActionAdvertisement(
             allowedActions: 0x0000_0007,
-            machineName: "Rejected Session Mac"))
+            consoleUser: "Rejected Session Mac"))
         serverBytes.append(contentsOf: [
             0x00, 0x50,
             0x00, 0x01,
@@ -349,6 +423,7 @@ final class TransportSessionScriptedTests: XCTestCase {
         expected.append(ClientMessage.setEncodings([
             .copyRect, .raw, .zrle, .zlib,
             .desktopSize, .extendedDesktopSize, .extendedClipboard,
+            .fence, .continuousUpdates,
         ]).serialize())
         expected.append(ClientMessage.framebufferUpdateRequest(
             incremental: false,
@@ -418,6 +493,7 @@ final class TransportSessionScriptedTests: XCTestCase {
         expected.append(ClientMessage.setEncodings([
             .copyRect, .raw, .zrle, .zlib, .cursor, .xCursor,
             .desktopSize, .extendedDesktopSize, .extendedClipboard,
+            .fence, .continuousUpdates,
         ]).serialize())
         expected.append(ClientMessage.framebufferUpdateRequest(
             incremental: false,
@@ -498,6 +574,7 @@ final class TransportSessionScriptedTests: XCTestCase {
         expected.append(ClientMessage.setEncodings([
             .copyRect, .raw, .zrle, .zlib, .cursor, .xCursor,
             .desktopSize, .extendedDesktopSize, .extendedClipboard,
+            .fence, .continuousUpdates,
         ]).serialize())
         expected.append(ClientMessage.framebufferUpdateRequest(
             incremental: false,
@@ -544,6 +621,7 @@ final class TransportSessionScriptedTests: XCTestCase {
         expected.append(ClientMessage.setEncodings([
             .copyRect, .raw, .zrle, .zlib, .cursor, .xCursor,
             .desktopSize, .extendedDesktopSize, .extendedClipboard,
+            .fence, .continuousUpdates,
         ]).serialize())
         expected.append(ClientMessage.framebufferUpdateRequest(
             incremental: false,
@@ -583,6 +661,7 @@ final class TransportSessionScriptedTests: XCTestCase {
         expectedClientBytes.append(ClientMessage.setEncodings([
             .copyRect, .raw, .zrle, .zlib, .cursor, .xCursor,
             .desktopSize, .extendedDesktopSize, .extendedClipboard,
+            .fence, .continuousUpdates,
         ]).serialize())
         expectedClientBytes.append(ClientMessage.framebufferUpdateRequest(
             incremental: false, x: 0, y: 0, width: 1024, height: 768
@@ -827,7 +906,7 @@ final class TransportSessionScriptedTests: XCTestCase {
             flags: 0x54))
         script.append(Self.appleSessionActionAdvertisement(
             allowedActions: 0x0000_000f,
-            machineName: "Selecting Mac"))
+            consoleUser: "Selecting Mac"))
         script.append(contentsOf: [
             0x00, 0x50, // 80-byte result
             0x00, 0x01, // protocol version
@@ -845,7 +924,7 @@ final class TransportSessionScriptedTests: XCTestCase {
         try await session.connect()
 
         var expected = Data([0x81])
-        expected.append(Self.appleConsoleSessionSelectionMessage())
+        expected.append(Self.appleSessionSelectionMessage())
         expected.append(ClientMessage.setPixelFormat(.bgra8888).serialize())
         let handshakeBytes = ProtocolVersion.apple.wireBytes().count + 1
         let sent = await connection.sentBytes()
@@ -853,6 +932,386 @@ final class TransportSessionScriptedTests: XCTestCase {
             Data(sent.dropFirst(handshakeBytes).prefix(expected.count)),
             expected)
         await session.disconnect()
+    }
+
+    /// A Mac whose console belongs to another user asks a High Performance
+    /// viewer that did not sign in with a VNC password which session it
+    /// wants too. Unanswered, the question is read as a framebuffer
+    /// update and the stream desynchronizes.
+    func testAppleHighPerformanceRunsSessionSelectionWhenServerAnnouncesIt() async throws {
+        var serverBytes = ProtocolVersion.apple.wireBytes()
+        serverBytes.append(contentsOf: [1, SecurityType.none.rawValue])
+        serverBytes.append(contentsOf: [0, 0, 0, 0])
+        serverBytes.append(Self.appleServerInitMessage(
+            width: 1920,
+            height: 1080,
+            name: "Shared Mac",
+            flags: 0x56))
+        serverBytes.append(Self.appleSessionActionAdvertisement(
+            allowedActions: 0x0000_0007,
+            consoleUser: "Agent"))
+        serverBytes.append(contentsOf: [
+            0x00, 0x50, // 80-byte result
+            0x00, 0x01, // protocol version
+            0x00, 0x00, // success
+        ])
+        serverBytes.append(Data(repeating: 0, count: 76))
+
+        let fixture = try LoopbackRFBFixture(serverBytes: serverBytes)
+        defer { fixture.close() }
+        let session = TransportSession(
+            host: "127.0.0.1",
+            port: fixture.port,
+            password: "",
+            preferredEncodings: [.appleH264, .mediaStreamOffer, .raw])
+        try await session.connect()
+
+        var expected = Data([0xc1])
+        expected.append(Self.appleSessionSelectionMessage())
+        expected.append(ClientMessage.setPixelFormat(.bgra8888).serialize())
+        let handshakeBytes = ProtocolVersion.apple.wireBytes().count + 1
+        let captured = await fixture.waitForClientBytes(atLeast: handshakeBytes + expected.count)
+        let sent = try XCTUnwrap(captured)
+        XCTAssertEqual(
+            Data(sent.dropFirst(handshakeBytes).prefix(expected.count)),
+            expected)
+        await session.disconnect()
+    }
+
+    func testAppleSessionChoiceOfOwnSessionSelectsVirtualDisplay() async throws {
+        let asked = AskedChoices()
+        let (connection, session) = await Self.sessionChoiceSession(
+            allowedActions: 0x0000_0007,
+            consoleUser: "Agent",
+            handler: { request in
+                await asked.record(request)
+                return .ownSession
+            })
+        try await session.connect()
+
+        var expected = Data([0x81])
+        expected.append(Self.appleSessionSelectionMessage(action: 2))
+        let handshakeBytes = ProtocolVersion.apple.wireBytes().count + 1
+        let sent = await connection.sentBytes()
+        XCTAssertEqual(
+            Data(sent.dropFirst(handshakeBytes).prefix(expected.count)),
+            expected)
+        let requests = await asked.requests
+        XCTAssertEqual(requests, [VNCAppleSessionChoiceRequest(
+            host: "shared.test", port: 5900, consoleUserName: "Agent")])
+        await session.disconnect()
+    }
+
+    func testAppleSessionChoiceOfConsoleSharesItDirectly() async throws {
+        let (connection, session) = await Self.sessionChoiceSession(
+            allowedActions: 0x0000_0007,
+            consoleUser: "Agent",
+            handler: { _ in .console })
+        try await session.connect()
+
+        var expected = Data([0x81])
+        expected.append(Self.appleSessionSelectionMessage(action: 1))
+        let handshakeBytes = ProtocolVersion.apple.wireBytes().count + 1
+        let sent = await connection.sentBytes()
+        XCTAssertEqual(
+            Data(sent.dropFirst(handshakeBytes).prefix(expected.count)),
+            expected)
+        await session.disconnect()
+    }
+
+    func testDecliningTheAppleSessionChoiceEndsTheSignIn() async throws {
+        let (_, session) = await Self.sessionChoiceSession(
+            allowedActions: 0x0000_0007,
+            consoleUser: "Agent",
+            handler: { _ in nil })
+        do {
+            try await session.connect()
+            XCTFail("Expected the attempt to end without a session")
+        } catch let error as VNCProtocolError {
+            XCTAssertEqual(
+                error,
+                .authenticationFailed(VNCProtocolError.sessionChoiceDeclinedReason))
+        }
+        await session.disconnect()
+    }
+
+    /// A Mac that will not share its console without asking whoever is at
+    /// it says so, and the host is told: the answer can take a while.
+    func testAppleSessionChoiceSaysWhenTheConsoleUserWillBeAsked() async throws {
+        for (actions, asks) in [(UInt32(0x0000_0005), true), (0x0000_0007, false), (0x0000_0006, false)] {
+            let asked = AskedChoices()
+            let (_, session) = await Self.sessionChoiceSession(
+                allowedActions: actions,
+                consoleUser: "Agent",
+                handler: { request in
+                    await asked.record(request)
+                    return .ownSession
+                })
+            try await session.connect()
+            let requests = await asked.requests
+            XCTAssertEqual(requests.map(\.asksConsoleUser), [asks], "actions \(actions)")
+            await session.disconnect()
+        }
+    }
+
+    /// Asked to share the console, its user turned it down or let the
+    /// question go unanswered: the attempt ends, as asking again would only
+    /// put the question to them again.
+    func testAConsoleShareNobodyAgreedToEndsTheSignIn() async throws {
+        let (connection, session) = await Self.sessionChoiceSession(
+            allowedActions: 0x0000_0005,
+            consoleUser: "Agent",
+            resultStatus: 1,
+            handler: { _ in .console })
+        do {
+            try await session.connect()
+            XCTFail("Expected the attempt to end without a session")
+        } catch let error as VNCProtocolError {
+            XCTAssertEqual(
+                error,
+                .authenticationFailed(VNCProtocolError.consoleShareDeclinedReason))
+        }
+        var expected = Data([0x81])
+        expected.append(Self.appleSessionSelectionMessage(action: 0))
+        let handshakeBytes = ProtocolVersion.apple.wireBytes().count + 1
+        let sent = await connection.sentBytes()
+        XCTAssertEqual(
+            Data(sent.dropFirst(handshakeBytes).prefix(expected.count)),
+            expected)
+        await session.disconnect()
+    }
+
+    /// The Mac shows the viewer's name to whoever it asks.
+    func testTheSessionAnswerCarriesTheViewersName() async throws {
+        let (connection, session) = await Self.sessionChoiceSession(
+            allowedActions: 0x0000_0005,
+            consoleUser: "Agent",
+            viewerName: "Ayşe’s MacBook Pro",
+            handler: { _ in .console })
+        try await session.connect()
+
+        var expected = Data([0x81])
+        expected.append(Self.appleSessionSelectionMessage(
+            action: 0, viewerName: Data("Ayşe’s MacBook Pro".utf8)))
+        let handshakeBytes = ProtocolVersion.apple.wireBytes().count + 1
+        let sent = await connection.sentBytes()
+        XCTAssertEqual(
+            Data(sent.dropFirst(handshakeBytes).prefix(expected.count)),
+            expected)
+        await session.disconnect()
+    }
+
+    /// A long name is cut at a character, leaving the field a zero to end it.
+    func testALongViewerNameIsCutAtACharacter() {
+        let name = String(repeating: "a", count: 62) + "é" + "b"
+        let sent = TransportSession.sessionRequestViewerName(name)
+        XCTAssertEqual(sent, Data((String(repeating: "a", count: 62)).utf8))
+        XCTAssertEqual(
+            TransportSession.sessionRequestViewerName(String(repeating: "x", count: 80)).count,
+            63)
+        XCTAssertEqual(TransportSession.sessionRequestViewerName(""), Data("rootshell".utf8))
+    }
+
+    func testAppleSessionChoiceIsNotAskedWithoutAnOwnSessionOnOffer() async throws {
+        let asked = AskedChoices()
+        let (connection, session) = await Self.sessionChoiceSession(
+            allowedActions: 0x0000_0003,
+            consoleUser: "Agent",
+            handler: { request in
+                await asked.record(request)
+                return .ownSession
+            })
+        try await session.connect()
+
+        var expected = Data([0x81])
+        expected.append(Self.appleSessionSelectionMessage(action: 1))
+        let handshakeBytes = ProtocolVersion.apple.wireBytes().count + 1
+        let sent = await connection.sentBytes()
+        XCTAssertEqual(
+            Data(sent.dropFirst(handshakeBytes).prefix(expected.count)),
+            expected)
+        let requests = await asked.requests
+        XCTAssertTrue(requests.isEmpty)
+        await session.disconnect()
+    }
+
+    /// Logging out of a separate session closes the connection and nothing
+    /// else; reconnecting would log in again.
+    func testAClosedSeparateSessionEndsInsteadOfBeingLost() async throws {
+        let endedReasons = try await Self.reasonsEndedAfterServerCloses(choosing: .ownSession)
+        XCTAssertEqual(endedReasons, [VNCProtocolError.ownSessionEndedReason])
+    }
+
+    func testAClosedSharedConsoleIsLostNotEnded() async throws {
+        let endedReasons = try await Self.reasonsEndedAfterServerCloses(choosing: .console)
+        XCTAssertEqual(endedReasons, [])
+    }
+
+    /// Connects to a Mac someone else is using with `choice`, has the server
+    /// close the connection, and returns why the session said it ended.
+    private static func reasonsEndedAfterServerCloses(
+        choosing choice: VNCAppleSessionChoice
+    ) async throws -> [String] {
+        let (connection, session) = await sessionChoiceSession(
+            allowedActions: 0x0000_0007,
+            consoleUser: "Agent",
+            handler: { _ in choice })
+        let events = EndedReasons()
+        let watcher = Task {
+            for await event in session.events {
+                await events.note(event)
+            }
+        }
+        defer { watcher.cancel() }
+        try await session.connect()
+        await connection.finishServerStream()
+        _ = await waitUntil { await events.disconnected }
+        await session.disconnect()
+        return await events.reasons
+    }
+
+    /// The host can tell that the user has a session of their own there,
+    /// whether they chose it or it was all the Mac offered. Standard would
+    /// show them the console, which somebody else is using.
+    func testASessionOfOnesOwnIsKnownForOne() async throws {
+        for (actions, choice, isOwn) in [
+            (UInt32(0x0000_0007), VNCAppleSessionChoice.ownSession, true),
+            (0x0000_0004, .console, true),
+            (0x0000_0007, .console, false),
+            (0x0000_0003, .ownSession, false),
+        ] {
+            let (_, session) = await Self.sessionChoiceSession(
+                allowedActions: actions,
+                consoleUser: "Agent",
+                handler: { _ in choice })
+            try await session.connect()
+            let joined = await session.joinedOwnSession
+            XCTAssertEqual(joined, isOwn, "actions \(actions), choosing \(choice)")
+            await session.disconnect()
+        }
+    }
+
+    private actor EndedReasons {
+        private(set) var reasons: [String] = []
+        private(set) var disconnected = false
+        func note(_ event: SessionEvent) {
+            switch event {
+            case .sessionEnded(let reason): reasons.append(reason)
+            case .disconnected: disconnected = true
+            default: break
+            }
+        }
+    }
+
+    func testAMacOfferingOnlyASeparateSessionGetsItWithoutAsking() async throws {
+        let asked = AskedChoices()
+        let (connection, session) = await Self.sessionChoiceSession(
+            allowedActions: 0x0000_0004,
+            consoleUser: "Agent",
+            handler: { request in
+                await asked.record(request)
+                return .console
+            })
+        try await session.connect()
+
+        var expected = Data([0x81])
+        expected.append(Self.appleSessionSelectionMessage(action: 2))
+        let handshakeBytes = ProtocolVersion.apple.wireBytes().count + 1
+        let sent = await connection.sentBytes()
+        XCTAssertEqual(
+            Data(sent.dropFirst(handshakeBytes).prefix(expected.count)),
+            expected)
+        let requests = await asked.requests
+        XCTAssertTrue(requests.isEmpty)
+        await session.disconnect()
+    }
+
+    /// A real socket reports a close through its state as well as the read
+    /// loop. Either way, a separate session ends rather than reconnects.
+    func testAClosedSocketEndsASeparateSession() async throws {
+        var serverBytes = ProtocolVersion.apple.wireBytes()
+        serverBytes.append(contentsOf: [1, SecurityType.none.rawValue])
+        serverBytes.append(contentsOf: [0, 0, 0, 0])
+        serverBytes.append(Self.appleServerInitMessage(
+            width: 1920, height: 1080, name: "Shared Mac", flags: 0x54))
+        serverBytes.append(Self.appleSessionActionAdvertisement(
+            allowedActions: 0x0000_0007, consoleUser: "Agent"))
+        serverBytes.append(contentsOf: [0x00, 0x50, 0x00, 0x01, 0x00, 0x00])
+        serverBytes.append(Data(repeating: 0, count: 76))
+
+        let fixture = try LoopbackRFBFixture(serverBytes: serverBytes)
+        let session = TransportSession(
+            host: "127.0.0.1",
+            port: fixture.port,
+            password: "",
+            preferredEncodings: [.raw],
+            sessionChoiceHandler: { _ in .ownSession })
+        let events = EndedReasons()
+        let watcher = Task {
+            for await event in session.events {
+                await events.note(event)
+            }
+        }
+        defer { watcher.cancel() }
+        try await session.connect()
+        // Closing with the viewer's bytes unread would reset the connection,
+        // which is a network failure, not a logout.
+        var sentAfterAuth = Data([0x81])
+        sentAfterAuth.append(Self.appleSessionSelectionMessage(action: 2))
+        sentAfterAuth.append(ClientMessage.setPixelFormat(.bgra8888).serialize())
+        sentAfterAuth.append(ClientMessage.setEncodings([.raw]).serialize())
+        sentAfterAuth.append(ClientMessage.framebufferUpdateRequest(
+            incremental: false, x: 0, y: 0, width: 1920, height: 1080).serialize())
+        let handshakeBytes = ProtocolVersion.apple.wireBytes().count + 1
+        let received = await fixture.waitForClientBytes(
+            atLeast: handshakeBytes + sentAfterAuth.count)
+        XCTAssertNotNil(received)
+        fixture.close()
+
+        let disconnected = await Self.waitUntil { await events.disconnected }
+        XCTAssertTrue(disconnected)
+        let reasons = await events.reasons
+        XCTAssertEqual(reasons, [VNCProtocolError.ownSessionEndedReason])
+        await session.disconnect()
+    }
+
+    private actor AskedChoices {
+        private(set) var requests: [VNCAppleSessionChoiceRequest] = []
+        func record(_ request: VNCAppleSessionChoiceRequest) { requests.append(request) }
+    }
+
+    /// A Standard session to a Mac that announces a session question.
+    private static func sessionChoiceSession(
+        allowedActions: UInt32,
+        consoleUser: String,
+        resultStatus: UInt8 = 0,
+        viewerName: String = "rootshell",
+        handler: @escaping VNCAppleSessionChoiceHandler
+    ) async -> (ScriptedRFBConnection, TransportSession) {
+        let connection = ScriptedRFBConnection()
+        var script = ProtocolVersion.apple.wireBytes()
+        script.append(contentsOf: [1, SecurityType.none.rawValue])
+        script.append(contentsOf: [0, 0, 0, 0])
+        script.append(appleServerInitMessage(
+            width: 1920, height: 1080, name: "Shared Mac", flags: 0x54))
+        script.append(appleSessionActionAdvertisement(
+            allowedActions: allowedActions, consoleUser: consoleUser))
+        script.append(contentsOf: [
+            0x00, 0x50, // 80-byte result
+            0x00, 0x01, // protocol version
+            resultStatus, // 0 for success
+        ])
+        script.append(Data(repeating: 0, count: 77))
+        await connection.enqueueServerBytes(script)
+        let session = TransportSession(
+            host: "shared.test",
+            port: 5900,
+            password: "",
+            preferredEncodings: [.raw],
+            viewerName: viewerName,
+            connection: connection,
+            sessionChoiceHandler: handler)
+        return (connection, session)
     }
 
     func testDesktopSizeDoesNotSuppressAppleDisplayEventsInSameUpdate() async throws {
@@ -1020,6 +1479,7 @@ final class TransportSessionScriptedTests: XCTestCase {
                 switch event {
                 case .framebufferUpdate:
                     sawUpdate = true
+                    try? await session.finishFramebufferUpdate()
                 case .bell:
                     return sawUpdate
                 case .error:
@@ -1282,6 +1742,119 @@ final class TransportSessionScriptedTests: XCTestCase {
         XCTAssertEqual(resize.width, 2)
         XCTAssertEqual(resize.height, 1)
         await session.disconnect()
+    }
+
+    /// The display One Display shows when one has been chosen, as a
+    /// framebuffer update of the given rectangles announces them: what
+    /// SetDisplay messages went out, and the size the framebuffer took.
+    private func selectedDisplay(
+        preferring preferredDisplayID: UInt32?,
+        announcedBy rectangles: [(header: Data, payload: Data)]
+    ) async throws -> (sent: Data, resize: FramebufferRect?) {
+        let connection = ScriptedRFBConnection()
+        var script = ProtocolVersion.apple.wireBytes()
+        script.append(contentsOf: [1, SecurityType.none.rawValue])
+        script.append(contentsOf: [0, 0, 0, 0])
+        script.append(Self.serverInitMessage(
+            width: 6, height: 2, name: "apple-two-displays"))
+        script.append(Self.framebufferUpdate(rectangles))
+        await connection.enqueueServerBytes(script)
+
+        let session = TransportSession(
+            host: "apple-two-displays.test",
+            port: 5900,
+            password: "",
+            preferredEncodings: Self.appleDCTEncodings,
+            displayCount: 1,
+            preferredDisplayID: preferredDisplayID,
+            connection: connection)
+        let updateTask = Task { () -> FramebufferRect? in
+            for await event in session.events {
+                guard case .framebufferUpdate(let rects) = event else { continue }
+                try? await session.finishFramebufferUpdate()
+                return rects.last?.0
+            }
+            return nil
+        }
+        try await session.connect()
+        let lastRect = await Self.withTimeout(seconds: 2) {
+            await updateTask.value
+        } ?? nil
+        let sent = await connection.sentBytes()
+        await session.disconnect()
+        return (sent, lastRect)
+    }
+
+    /// The built-in display first, to the right of the larger external one,
+    /// as in the test above.
+    private static let builtInAndExternal = [
+        AppleDisplayInfo(displayIndex: 1, originX: 4, originY: 0, width: 2, height: 1, flags: 0),
+        AppleDisplayInfo(displayIndex: 3, originX: 0, originY: 0, width: 4, height: 2, flags: 0),
+    ]
+
+    private static func setDisplayMessage(_ displayID: UInt32) -> Data {
+        var message = Data([0x0d, 0x00, 0x00, 0x00])
+        message.append(uint32Bytes(displayID))
+        return message
+    }
+
+    func testAppleStandardOneDisplayShowsTheChosenDisplay() async throws {
+        let (sent, resize) = try await selectedDisplay(
+            preferring: 3,
+            announcedBy: [(
+                Self.rectangleHeader(x: 0, y: 0, width: 0, height: 0, encoding: 1105),
+                appleDisplayInfo2TestPayload(displays: Self.builtInAndExternal)
+            )])
+        XCTAssertEqual(Self.occurrenceCount(of: Self.setDisplayMessage(3), in: sent), 1)
+        XCTAssertEqual(Self.occurrenceCount(of: Self.setDisplayMessage(1), in: sent), 0)
+        XCTAssertEqual(resize?.encoding, .desktopSize)
+        XCTAssertEqual(resize?.width, 4)
+        XCTAssertEqual(resize?.height, 2)
+    }
+
+    func testAppleStandardOneDisplayShowsTheFirstWhenTheChosenOneIsGone() async throws {
+        let (sent, resize) = try await selectedDisplay(
+            preferring: 9,
+            announcedBy: [(
+                Self.rectangleHeader(x: 0, y: 0, width: 0, height: 0, encoding: 1105),
+                appleDisplayInfo2TestPayload(displays: Self.builtInAndExternal)
+            )])
+        XCTAssertEqual(Self.occurrenceCount(of: Self.setDisplayMessage(1), in: sent), 1)
+        XCTAssertEqual(Self.occurrenceCount(of: Self.setDisplayMessage(9), in: sent), 0)
+        XCTAssertEqual(resize?.width, 2)
+        XCTAssertEqual(resize?.height, 1)
+    }
+
+    func testClassicDisplayInfoWaitsForTheChosenDisplaysRecord() async throws {
+        let records = Self.builtInAndExternal.map { display in
+            (
+                header: Self.rectangleHeader(
+                    x: 0, y: 0, width: 0, height: 0,
+                    encoding: Encoding.serverDisplayInfo.rawValue),
+                payload: Self.appleDisplayInfoPayload(display)
+            )
+        }
+        let (sent, resize) = try await selectedDisplay(preferring: 3, announcedBy: records)
+        XCTAssertEqual(Self.occurrenceCount(of: Self.setDisplayMessage(3), in: sent), 1)
+        XCTAssertEqual(Self.occurrenceCount(of: Self.setDisplayMessage(1), in: sent), 0)
+        XCTAssertEqual(resize?.width, 4)
+        XCTAssertEqual(resize?.height, 2)
+    }
+
+    func testClassicDisplayInfoShowsTheFirstWhenNoRecordIsTheChosenDisplay() async throws {
+        let records = Self.builtInAndExternal.map { display in
+            (
+                header: Self.rectangleHeader(
+                    x: 0, y: 0, width: 0, height: 0,
+                    encoding: Encoding.serverDisplayInfo.rawValue),
+                payload: Self.appleDisplayInfoPayload(display)
+            )
+        }
+        let (sent, resize) = try await selectedDisplay(preferring: 9, announcedBy: records)
+        XCTAssertEqual(Self.occurrenceCount(of: Self.setDisplayMessage(1), in: sent), 1)
+        XCTAssertEqual(Self.occurrenceCount(of: Self.setDisplayMessage(3), in: sent), 0)
+        XCTAssertEqual(resize?.width, 2)
+        XCTAssertEqual(resize?.height, 1)
     }
 
     func testAppleStandardSoleDisplayAnnouncementDoesNotResetBootstrapSelection() async throws {
@@ -1947,6 +2520,7 @@ final class TransportSessionScriptedTests: XCTestCase {
             for await event in session.events {
                 if case .framebufferUpdate = event {
                     updates += 1
+                    try? await session.finishFramebufferUpdate()
                     if updates == 2 { return true }
                 }
             }
@@ -2025,7 +2599,7 @@ final class TransportSessionScriptedTests: XCTestCase {
 
     private static func appleSessionActionAdvertisement(
         allowedActions: UInt32,
-        machineName: String
+        consoleUser: String
     ) -> Data {
         var message = Data([
             0x00, 0x4a,
@@ -2036,20 +2610,23 @@ final class TransportSessionScriptedTests: XCTestCase {
             UInt8(allowedActions & 0xff),
             0x00, 0x00, 0x00, 0x00,
         ])
-        var name = Data(machineName.utf8.prefix(63))
+        var name = Data(consoleUser.utf8.prefix(63))
         name.append(Data(repeating: 0, count: 64 - name.count))
         message.append(name)
         return message
     }
 
-    private static func appleConsoleSessionSelectionMessage(action: UInt8 = 1) -> Data {
+    private static func appleSessionSelectionMessage(
+        action: UInt8 = 1,
+        viewerName: Data = Data("rootshell".utf8)
+    ) -> Data {
         var request = Data(repeating: 0, count: 74)
         request[0] = 0x00
         request[1] = 0x48
         request[2] = 0x00
         request[3] = 0x01
         request[8] = action
-        let clientName = Data("rootshell".utf8)
+        let clientName = viewerName
         request.replaceSubrange(10..<(10 + clientName.count), with: clientName)
         return request
     }
@@ -2190,5 +2767,130 @@ private final class LockedResizeSettledStates: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return values
+    }
+}
+
+// MARK: - How framebuffer updates are delivered
+
+extension TransportSessionScriptedTests {
+    /// A Mac that has been asked to send updates as the screen changes sends
+    /// one change as a run of small ones. Whoever shows the framebuffer has
+    /// to know before the first of them, or it shows the run piece by piece.
+    func testAMacSaysItPushesUpdatesBeforeTheFirstOneItPushes() async throws {
+        let width: UInt16 = 2
+        let height: UInt16 = 1
+        var displayInfo = Data(repeating: 0, count: 78)
+        displayInfo[1] = 76
+        displayInfo[21] = 1
+        displayInfo[41] = 7
+        displayInfo[55] = UInt8(height)
+        displayInfo[57] = UInt8(width)
+        let bootstrap = Self.framebufferUpdate([
+            (Self.rectangleHeader(x: 0, y: 0, width: 0, height: 0, encoding: 1105), displayInfo),
+            (Self.rectangleHeader(
+                x: 0, y: 0, width: width, height: height,
+                encoding: Encoding.appleMultiVariantScreenshare.rawValue),
+             Data([0, 0, 0, 1, 0])),
+        ])
+        let pushed = Self.framebufferUpdate([
+            (Self.rectangleHeader(
+                x: 0, y: 0, width: width, height: height,
+                encoding: Encoding.raw.rawValue),
+             Data(repeating: 0x7f, count: Int(width) * Int(height) * 4)),
+        ])
+        let subscription = ClientMessage.appleAutoFramebufferUpdate(
+            intervalMilliseconds: 0,
+            x: 0, y: 0, width: width, height: height
+        ).serialize()
+
+        let connection = ScriptedRFBConnection()
+        var script = ProtocolVersion.apple.wireBytes()
+        script.append(contentsOf: [1, SecurityType.none.rawValue])
+        script.append(contentsOf: [0, 0, 0, 0])
+        script.append(Self.serverInitMessage(width: width, height: height, name: "apple-scripted"))
+        script.append(bootstrap)
+        await connection.enqueueServerBytes(script)
+
+        let session = TransportSession(
+            host: "scripted.test",
+            port: 5900,
+            password: "",
+            preferredEncodings: Self.appleDCTEncodings,
+            displayCount: 1,
+            connection: connection)
+        let story = Task { () -> [String] in
+            var seen: [String] = []
+            for await event in session.events {
+                switch event {
+                case .framebufferUpdate:
+                    seen.append("update")
+                    try? await session.finishFramebufferUpdate()
+                case .framebufferUpdateDelivery(.pushedInParts):
+                    seen.append("pushed in parts")
+                case .framebufferUpdateDelivery(.requested):
+                    seen.append("requested")
+                default:
+                    continue
+                }
+                if seen.filter({ $0 == "update" }).count == 2 { break }
+            }
+            return seen
+        }
+
+        try await session.connect()
+        let subscribed = await Self.waitUntil {
+            Self.occurrenceCount(of: subscription, in: await connection.sentBytes()) == 1
+        }
+        XCTAssertTrue(subscribed)
+        await connection.enqueueServerBytes(pushed)
+
+        let seen = await Self.withTimeout(seconds: 3) { await story.value }
+        XCTAssertEqual(seen, ["update", "pushed in parts", "update"])
+        await session.disconnect()
+    }
+
+    /// An ordinary server answers requests, which is where every connection
+    /// starts, so nothing is said about it.
+    func testAServerThatAnswersRequestsSaysNothingAboutDelivery() async throws {
+        let connection = ScriptedRFBConnection()
+        var script = Data("RFB 003.008\n".utf8)
+        script.append(contentsOf: [1, SecurityType.none.rawValue])
+        script.append(contentsOf: [0, 0, 0, 0])
+        script.append(Self.serverInitMessage(width: 2, height: 1, name: "plain"))
+        let update = Self.framebufferUpdate([
+            (Self.rectangleHeader(
+                x: 0, y: 0, width: 2, height: 1, encoding: Encoding.raw.rawValue),
+             Data(repeating: 0x7f, count: 8)),
+        ])
+        script.append(update)
+        script.append(update)
+        await connection.enqueueServerBytes(script)
+
+        let session = TransportSession(
+            host: "scripted.test",
+            port: 5900,
+            password: "",
+            connection: connection)
+        let story = Task { () -> [String] in
+            var seen: [String] = []
+            for await event in session.events {
+                switch event {
+                case .framebufferUpdate:
+                    seen.append("update")
+                    try? await session.finishFramebufferUpdate()
+                case .framebufferUpdateDelivery:
+                    seen.append("delivery")
+                default:
+                    continue
+                }
+                if seen.filter({ $0 == "update" }).count == 2 { break }
+            }
+            return seen
+        }
+
+        try await session.connect()
+        let seen = await Self.withTimeout(seconds: 3) { await story.value }
+        XCTAssertEqual(seen, ["update", "update"])
+        await session.disconnect()
     }
 }

@@ -64,7 +64,7 @@ public struct SSHPrivateKey: Sendable {
             throw error
         } catch {
             // The only other error is the wire reader running out of bytes.
-            throw .malformed("The key data ends unexpectedly.")
+            throw .malformed(String(localized: "The key data ends unexpectedly."))
         }
     }
 
@@ -225,11 +225,20 @@ extension SSHKeyError: LocalizedError {
         case .unsupportedKeyType(let kind):
             String(localized: "\(kind) keys are not supported; use an Ed25519 or ECDSA key.")
         case .unsupportedFormat(.pem):
-            String(localized: "This key is in the older PEM format. Convert it to OpenSSH format with “ssh-keygen -p -f <key file>” and try again.")
+            String(localized: """
+                This key is in the older PEM format. Convert it to OpenSSH format with \
+                “ssh-keygen -p -f <key file>” and try again.
+                """)
         case .unsupportedFormat(.putty):
-            String(localized: "PuTTY key files are not supported. Export the key from PuTTYgen in OpenSSH format and try again.")
+            String(localized: """
+                PuTTY key files are not supported. Export the key from PuTTYgen in \
+                OpenSSH format and try again.
+                """)
         case .unsupportedCipher(let name):
-            String(localized: "This key is protected with \(name), which is not supported. Protect it with “ssh-keygen -p -f <key file>” using the default settings and try again.")
+            String(localized: """
+                This key is protected with \(name), which is not supported. Protect it \
+                with “ssh-keygen -p -f <key file>” using the default settings and try again.
+                """)
         case .passphraseRequired:
             String(localized: "This key is protected by a passphrase.")
         case .wrongPassphrase:

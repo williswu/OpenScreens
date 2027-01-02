@@ -1,4 +1,7 @@
 import OpenScreensCore
+#if os(iOS)
+import StoreKit
+#endif
 import SwiftUI
 
 /// The library: every saved computer, organised by the sidebar.
@@ -14,13 +17,28 @@ public struct LibraryView: View {
     @State private var searchText = ""
     @State private var selection = Set<Computer.ID>()
     @State private var editor: ComputerEditor.Request?
+    @State private var taggingComputer: Computer?
+    @State private var collapsedTagSections: Set<String> = []
     @State private var showsQuickConnect = false
+    @State private var pendingExternalTarget: ConnectionTarget?
     @State private var pendingDeletion: Set<Computer.ID> = []
     @State private var showsDeleteConfirmation = false
     #if os(iOS)
-    @State private var presentedSession: RemoteSession?
+    @State private var presented: PresentedSession?
     @State private var showsSettings = false
+    /// Whether Settings was closed to open the demo computer.
+    @State private var opensDemoNext = false
     @State private var filesComputer: Computer?
+    @State private var proOccasion: ProOccasion?
+    @Environment(\.requestReview) private var requestReview
+
+    /// What the app asks of its own accord, once the session that was closed
+    /// is off the screen: one thing at most, and seldom any.
+    private enum Question {
+        case pro, rating
+    }
+
+    @State private var asksNext: Question?
     #endif
 
     /// - Parameter section: The section of the library to open at.
@@ -41,13 +59,18 @@ public struct LibraryView: View {
                 .navigationSplitViewColumnWidth(min: 190, ideal: 224, max: 320)
         } detail: {
             content
+                .libraryNotices()
                 .updateBanner()
+                .supportCard()
                 .navigationTitle(activeFilter.title(in: model.library))
                 .toolbar { toolbar }
         }
         .searchable(text: $searchText, prompt: "Search Computers")
         .sheet(item: $editor) { request in
             ComputerEditor(request: request)
+        }
+        .sheet(item: $taggingComputer) { computer in
+            AddTagSheet(computerID: computer.id)
         }
         .sheet(isPresented: $showsQuickConnect) {
             QuickConnectView { target in
@@ -71,15 +94,31 @@ public struct LibraryView: View {
             Text("Saved passwords for the deleted computers are removed from the keychain too.")
         }
         .environment(\.libraryActions, actions)
+        .asksToConnect(to: $pendingExternalTarget, isInFront: !showsSession) {
+            connect(to: $0)
+        }
         .onOpenURL { url in
             if let link = AppLink(url: url) {
                 open(link)
             }
         }
         .onChange(of: model.pendingLink, initial: true) { _, link in
-            guard let link else { return }
+            guard let link, !model.isLocked else { return }
             model.pendingLink = nil
             open(link)
+        }
+        .onChange(of: model.isLocked) { _, locked in
+            guard !locked, let link = model.pendingLink else { return }
+            model.pendingLink = nil
+            open(link)
+        }
+        .onChange(of: model.lock.isAuthenticating) { _, authenticating in
+            // A link waits for the lock to open. When the attempt ends with
+            // the lock still shut, the link goes, rather than being followed
+            // the next time the app is unlocked for something else.
+            if !authenticating, model.isLocked {
+                model.pendingLink = nil
+            }
         }
         #if DEBUG
         .task {
@@ -93,31 +132,83 @@ public struct LibraryView: View {
                let computer = model.library.computers.first {
                 editor = .edit(computer)
             }
-            #if os(macOS)
             if ProcessInfo.processInfo.environment["OPENSCREENS_SETTINGS"] != nil {
+                #if os(macOS)
                 openSettings()
+                #else
+                showsSettings = true
+                #endif
             }
+            #if os(macOS)
+            DebugAutomation.writeMenusIfRequested()
             #endif
         }
         #endif
         #if os(iOS)
-        .fullScreenCover(item: $presentedSession) { session in
+        .fullScreenCover(item: $presented, onDismiss: askWhatIsDue) { presented in
+            let session = presented.session
             SessionScreen(session: session) {
-                model.sessions.close(session)
-                presentedSession = nil
+                let question = close(session)
+                // One that was ended for another says so too.
+                if self.presented?.session === session {
+                    asksNext = question
+                    self.presented = nil
+                }
+            }
+            .id(session.id)
+            .asksToConnect(to: $pendingExternalTarget, isInFront: true) {
+                connect(to: $0)
             }
             .environment(model)
         }
         .sheet(isPresented: $showsSettings) {
-            SettingsView()
+            // One thing takes the place of another here once it is gone.
+            if opensDemoNext {
+                opensDemoNext = false
+                present(model.sessions.openDemo())
+            }
+        } content: {
+            SettingsView { opensDemoNext = true }
                 .environment(model)
         }
         .sheet(item: $filesComputer) { computer in
             FileBrowserView(computer: computer)
                 .environment(model)
         }
+        .sheet(item: $proOccasion) { occasion in
+            ProSheet(occasion: occasion)
+                .environment(model)
+        }
         #endif
     }
+
+    #if os(iOS)
+    /// - Returns: What there is to ask of the person, now that they have
+    ///   closed the session themselves. Nothing after one that did not go
+    ///   well.
+    private func close(_ session: RemoteSession) -> Question? {
+        let opensPro = model.highPerformance.opensPage(after: session)
+        let wentWell = session.isConnected
+        model.sessions.close(session)
+        if opensPro { return .pro }
+        return wentWell && model.support.asksForRating() ? .rating : nil
+    }
+
+    private func askWhatIsDue() {
+        guard let question = asksNext else { return }
+        asksNext = nil
+        // Somebody who follows a link, or has a shortcut open a computer
+        // meanwhile, has something else in mind.
+        guard pendingExternalTarget == nil, presented == nil else { return }
+        switch question {
+        case .pro:
+            proOccasion = .afterSession
+        case .rating:
+            model.support.askedForRating()
+            requestReview()
+        }
+    }
+    #endif
 
     // MARK: - Content
 
@@ -131,51 +222,154 @@ public struct LibraryView: View {
         } else if model.library.computers.isEmpty {
             EmptyLibraryView(
                 onAdd: { addComputer() },
-                onQuickConnect: { showsQuickConnect = true })
-        } else if computers.isEmpty {
-            if searchText.isEmpty {
-                ContentUnavailableView(
-                    "Nothing Here Yet",
-                    systemImage: activeFilter.symbolName,
-                    description: Text(emptyDescription))
-            } else {
-                ContentUnavailableView.search(text: searchText)
-            }
+                onQuickConnect: { showsQuickConnect = true },
+                onDemo: { present(model.sessions.openDemo()) })
         } else {
-            switch model.settings.libraryLayout {
-            case .grid:
-                grid(computers)
-            case .list:
-                list(computers)
+            VStack(spacing: 0) {
+                if let group = activeGroup {
+                    let groupTags = model.library.tags(in: group.id)
+                    if !groupTags.isEmpty {
+                        groupTagBar(group: group, tags: groupTags)
+                    }
+                }
+                if computers.isEmpty {
+                    if searchText.isEmpty {
+                        ContentUnavailableView(
+                            "Nothing Here Yet",
+                            systemImage: activeFilter.symbolName,
+                            description: Text(emptyDescription))
+                    } else {
+                        ContentUnavailableView.search(text: searchText)
+                    }
+                } else {
+                    switch model.settings.libraryLayout {
+                    case .grid:
+                        grid(computers)
+                    case .list:
+                        list(computers)
+                    }
+                }
             }
         }
     }
 
-    private var emptyDescription: String {
+    private var activeGroup: ComputerGroup? {
         switch activeFilter {
-        case .favorites: String(localized: "Mark a computer as a favorite to keep it here.")
-        case .recents: String(localized: "Computers you connect to will appear here.")
-        case .group: String(localized: "Drag computers here, or choose Move to Group from a computer's menu.")
-        default: String(localized: "No computers match.")
+        case .group(let id), .groupTag(let id, _):
+            model.library.group(id)
+        default:
+            nil
         }
+    }
+
+    private func groupTagBar(group: ComputerGroup, tags: [String]) -> some View {
+        let activeTag: String? = if case .groupTag(_, let tag) = activeFilter { tag } else { nil }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                groupTagChip(title: String(localized: "All"), isSelected: activeTag == nil) {
+                    filter = .group(group.id)
+                }
+                ForEach(tags, id: \.self) { tag in
+                    let isSelected = activeTag?.caseInsensitiveCompare(tag) == .orderedSame
+                    groupTagChip(title: "#\(tag)", isSelected: isSelected) {
+                        filter = isSelected ? .group(group.id) : .groupTag(group.id, tag)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func groupTagChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary),
+                    in: .capsule)
+                .foregroundStyle(isSelected ? .white : .primary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var emptyDescription: LocalizedStringKey {
+        switch activeFilter {
+        case .favorites: "Mark a computer as a favorite to keep it here."
+        case .recents: "Computers you connect to will appear here."
+        case .group: "Drag computers here, or choose Move to Group from a computer's menu."
+        default: "No computers match."
+        }
+    }
+
+    /// The tags whose computers are not shown.
+    private var foldedSections: Set<LibraryTagSection.ID> {
+        model.settings.groupsLibraryByTag ? collapsedTagSections : []
     }
 
     private func grid(_ computers: [Computer]) -> some View {
-        ScrollView {
-            LazyVGrid(columns: gridColumns, spacing: 12) {
-                ForEach(computers) { computer in
-                    ComputerCard(computer: computer, isSelected: selection.contains(computer.id))
-                        #if os(macOS)
-                        .onTapGesture(count: 2) { connect(to: computer) }
-                        .simultaneousGesture(TapGesture().onEnded { select(computer.id) })
-                        #else
-                        .onTapGesture { connect(to: computer) }
-                        #endif
-                        .contextMenu { ComputerMenu(computer: computer) }
-                        .draggable(computer.id.uuidString)
+        let isCompact = model.settings.libraryCardSize == .compact
+        let spacing: CGFloat = isCompact ? 8 : 12
+        return ScrollView {
+            #if os(iOS)
+            HighPerformanceStatus(computers: computers) { proOccasion = .visit }
+                .padding(.horizontal, 20)
+            #endif
+            if model.settings.groupsLibraryByTag {
+                let sections = LibraryTagSection.group(computers)
+                VStack(alignment: .leading, spacing: isCompact ? 14 : 18) {
+                    ForEach(sections) { section in
+                        let isCollapsed = collapsedTagSections.contains(section.id)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Button {
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    if isCollapsed {
+                                        collapsedTagSections.remove(section.id)
+                                    } else {
+                                        collapsedTagSections.insert(section.id)
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 12)
+                                    Text(section.title)
+                                        .font(.headline)
+                                    Text("\(section.computers.count)")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(.quaternary, in: .capsule)
+                                    Spacer()
+                                }
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+
+                            if !isCollapsed {
+                                LazyVGrid(columns: gridColumns, spacing: spacing) {
+                                    ForEach(section.computers) { computer in
+                                        gridCard(computer, isCompact: isCompact, in: computers, allowsReorder: false)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
+                .padding(16)
+            } else {
+                LazyVGrid(columns: gridColumns, spacing: spacing) {
+                    ForEach(computers) { computer in
+                        gridCard(computer, isCompact: isCompact, in: computers, allowsReorder: canReorder)
+                    }
+                }
+                .padding(16)
             }
-            .padding(16)
         }
         #if os(macOS)
         .background {
@@ -187,27 +381,62 @@ public struct LibraryView: View {
         .focusable()
         .focusEffectDisabled()
         .onKeyPress(.return) {
-            guard let id = selection.first, let computer = model.library.computer(id) else {
+            guard let id = selection.visible(among: computers, folded: foldedSections).first,
+                  let computer = model.library.computer(id) else {
                 return .ignored
             }
             connect(to: computer)
             return .handled
         }
         .onDeleteCommand {
-            requestDeletion(selection)
+            requestDeletion(selection.visible(among: computers, folded: foldedSections))
         }
         #endif
     }
 
-    /// Two columns on a phone, as many as fit comfortably everywhere else.
+    @ViewBuilder
+    private func gridCard(
+        _ computer: Computer,
+        isCompact: Bool,
+        in computers: [Computer],
+        allowsReorder: Bool
+    ) -> some View {
+        let card = ComputerCard(
+            computer: computer,
+            isSelected: selection.contains(computer.id),
+            isCompact: isCompact)
+            #if os(macOS)
+            .onTapGesture(count: 2) { connect(to: computer) }
+            .simultaneousGesture(TapGesture().onEnded { select(computer.id) })
+            #else
+            .onTapGesture { connect(to: computer) }
+            #endif
+            .contextMenu { ComputerMenu(computer: computer) }
+            .draggable(computer.id.uuidString)
+
+        if allowsReorder {
+            card.dropDestination(for: String.self) { items, _ in
+                guard let raw = items.first, let draggedID = UUID(uuidString: raw),
+                      draggedID != computer.id else { return false }
+                model.library.move(computers.map(\.id), moving: draggedID, to: computer.id)
+                return true
+            }
+        } else {
+            card
+        }
+    }
+
     private var gridColumns: [GridItem] {
-        sizeClass == .compact
-            ? [GridItem(.adaptive(minimum: 150, maximum: 260), spacing: 10)]
-            : [GridItem(.adaptive(minimum: 210, maximum: 340), spacing: 12)]
+        LibraryGrid.columns(model.settings.libraryCardSize, isNarrow: sizeClass == .compact)
     }
 
     private func list(_ computers: [Computer]) -> some View {
         List(selection: $selection) {
+            #if os(iOS)
+            HighPerformanceStatus(computers: computers) { proOccasion = .visit }
+                .listRowSeparator(.hidden)
+                .selectionDisabled()
+            #endif
             ForEach(computers) { computer in
                 ComputerRow(computer: computer)
                     .tag(computer.id)
@@ -246,7 +475,7 @@ public struct LibraryView: View {
             }
         }
         .onDeleteCommand {
-            requestDeletion(selection)
+            requestDeletion(selection.visible(among: computers))
         }
         #endif
     }
@@ -290,6 +519,15 @@ public struct LibraryView: View {
                     }
                 }
                 .pickerStyle(.inline)
+                if settings.libraryLayout == .grid {
+                    Picker("Card Size", selection: $settings.libraryCardSize) {
+                        ForEach(LibraryCardSize.allCases) { size in
+                            Text(size.title).tag(size)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    Toggle("Group by Tag", isOn: $settings.groupsLibraryByTag)
+                }
                 Picker("Sort By", selection: $settings.librarySort) {
                     ForEach(LibrarySort.allCases) { sort in
                         Text(sort.title).tag(sort)
@@ -308,6 +546,7 @@ public struct LibraryView: View {
             open: { connect(to: $0) },
             browseFiles: { browseFiles(on: $0) },
             edit: { editor = .edit($0) },
+            addTag: { taggingComputer = $0 },
             delete: { requestDeletion($0) },
             add: { addComputer($0) })
     }
@@ -329,8 +568,18 @@ public struct LibraryView: View {
 
     private func addComputer(_ template: Computer? = nil) {
         var computer = template ?? Computer(name: "", host: "", settings: model.settings.defaultConnection)
-        if case .group(let id) = activeFilter, template == nil {
-            computer.groupID = id
+        if template == nil {
+            switch activeFilter {
+            case .group(let id):
+                computer.groupID = id
+            case .groupTag(let id, let tag):
+                computer.groupID = id
+                computer.tags = [tag]
+            case .tag(let tag):
+                computer.tags = [tag]
+            default:
+                break
+            }
         }
         editor = .new(computer)
         if template == nil, activeFilter.isDiscovery {
@@ -350,8 +599,7 @@ public struct LibraryView: View {
         if pendingDeletion.count == 1,
            let id = pendingDeletion.first,
            let computer = model.library.computer(id) {
-            return String(localized: "Delete “\(computer.displayName)”?"
-            )
+            return String(localized: "Delete “\(computer.displayName)”?")
         }
         return String(localized: "Delete \(pendingDeletion.count) Computers?")
     }
@@ -376,13 +624,18 @@ public struct LibraryView: View {
     }
 
     private func open(_ link: AppLink) {
+        if model.isLocked {
+            model.pendingLink = link
+            Task { await model.lock.unlock() }
+            return
+        }
         switch link {
         case .computer(let id):
             if let computer = model.library.computer(id) {
                 connect(to: computer)
             }
         case .target(let target):
-            connect(to: target)
+            pendingExternalTarget = target
         }
     }
 
@@ -390,8 +643,76 @@ public struct LibraryView: View {
         #if os(macOS)
         openWindow(id: WindowID.session, value: session.id)
         #else
-        presentedSession = session
+        // The one on screen would run on with nowhere to see it or end it.
+        if let current = presented?.session, current !== session {
+            model.sessions.close(current)
+        }
+        presented = PresentedSession(session: session)
         #endif
+    }
+
+    /// Whether a session is on screen in place of the library.
+    private var showsSession: Bool {
+        #if os(iOS)
+        presented != nil
+        #else
+        false
+        #endif
+    }
+}
+
+#if os(iOS)
+/// The session on screen. Every one has the same identity, so that another
+/// takes its place on the screen that is up. A screen brought up while the
+/// one before it was going stayed black, its controls at the very top.
+private struct PresentedSession: Identifiable {
+    let id = 0
+    let session: RemoteSession
+}
+#endif
+
+// MARK: - Links
+
+/// Asks whether to connect to the address a link came with.
+private struct LinkQuestion: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var target: ConnectionTarget?
+    let isInFront: Bool
+    let connect: (ConnectionTarget) -> Void
+
+    func body(content: Content) -> some View {
+        content.alert(
+            "Connect to \(target?.host ?? "")?",
+            isPresented: Binding(
+                get: { isInFront && target != nil },
+                set: { if !$0 { target = nil } }),
+            presenting: target
+        ) { target in
+            Button("Connect") {
+                self.target = nil
+                connect(target)
+            }
+            Button("Cancel", role: .cancel) {
+                self.target = nil
+            }
+        } message: { target in
+            if model.library.existingComputer(host: target.host, port: target.port) != nil {
+                Text("A link asked to connect to \(target.address), which is in your library. The settings and password saved for it are used.")
+            } else {
+                Text("A link asked to connect to \(target.address). Connect only to a computer you trust.")
+            }
+        }
+    }
+}
+
+extension View {
+    /// - Parameter isInFront: Whether this is what is on screen. A question
+    ///   from a view behind has what is in front of it put away.
+    fileprivate func asksToConnect(
+        to target: Binding<ConnectionTarget?>, isInFront: Bool,
+        connect: @escaping (ConnectionTarget) -> Void
+    ) -> some View {
+        modifier(LinkQuestion(target: target, isInFront: isInFront, connect: connect))
     }
 }
 
@@ -406,8 +727,76 @@ struct LibraryActions {
     /// Shows a computer's files.
     var browseFiles: (Computer) -> Void = { _ in }
     var edit: (Computer) -> Void = { _ in }
+    var addTag: (Computer) -> Void = { _ in }
     var delete: (Set<Computer.ID>) -> Void = { _ in }
     var add: (Computer?) -> Void = { _ in }
+}
+
+/// Adds a new tag to a computer from its context menu, optionally scoped to
+/// the computer's group so it does not clutter other groups.
+private struct AddTagSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let computerID: UUID
+
+    @State private var tagText = ""
+    @State private var groupOnly = true
+
+    private var computer: Computer? { model.library.computer(computerID) }
+    private var group: ComputerGroup? { computer.flatMap { model.library.group(of: $0) } }
+
+    private var enteredTags: [String] { Computer.tags(from: tagText) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Tag", text: $tagText, prompt: Text("SQL, Backup, Print"))
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .onSubmit(save)
+                    if let group {
+                        Toggle("Only in \(group.name)", isOn: $groupOnly)
+                    }
+                } footer: {
+                    if let group {
+                        Text("Group tags appear only inside \(group.name). Turn off to make the tag global across groups.")
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Add Tag")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add", action: save)
+                        .disabled(enteredTags.isEmpty)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(width: 380, height: 210)
+        #endif
+    }
+
+    private func save() {
+        let tags = enteredTags
+        guard !tags.isEmpty else { return }
+        for tag in tags {
+            if groupOnly, let group {
+                model.library.addGroupTag(tag, to: group.id)
+            }
+            model.library.addTag(tag, to: computerID)
+        }
+        dismiss()
+    }
 }
 
 extension EnvironmentValues {
@@ -417,8 +806,10 @@ extension EnvironmentValues {
 // MARK: - Empty state
 
 private struct EmptyLibraryView: View {
+    @Environment(AppModel.self) private var model
     let onAdd: () -> Void
     let onQuickConnect: () -> Void
+    let onDemo: () -> Void
 
     var body: some View {
         // A scroll view, so that the text is never squeezed and a short
@@ -464,9 +855,23 @@ private struct EmptyLibraryView: View {
             }
             .controlSize(.large)
 
+            VStack(spacing: 4) {
+                Button("Try the Demo Computer", systemImage: "play.desktopcomputer", action: onDemo)
+                    .buttonStyle(.borderless)
+                    .font(.body.weight(.medium))
+                Text("No computer at hand? This one is in the app.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
             VStack(alignment: .leading, spacing: 8) {
                 tip("macbook", "On the Mac you want to control, turn on Screen Sharing in System Settings › General › Sharing.")
-                tip("bolt.fill", "Apple silicon Macs connect in High Performance mode, with sound and a desktop sized to fit.")
+                // Where there is only so much of it in a day, that is said
+                // with the first word of it.
+                tip("bolt.fill", model.highPerformance.isLimited
+                    ? "Apple silicon Macs connect in High Performance mode, with sound and a desktop sized to fit. It is free for \(HighPerformanceMeter.minutesPerDay) minutes a day."
+                    : "Apple silicon Macs connect in High Performance mode, with sound and a desktop sized to fit.")
                 tip("lock.fill", "Away from home? Connect over Tailscale or through an SSH tunnel.")
             }
             .padding(.top, 8)
@@ -480,7 +885,7 @@ private struct EmptyLibraryView: View {
                 .lineLimit(1)
                 .fixedSize()
         }
-        .buttonStyle(.glass)
+        .glassButtonStyle()
     }
 
     private var addButton: some View {
@@ -489,10 +894,10 @@ private struct EmptyLibraryView: View {
                 .lineLimit(1)
                 .fixedSize()
         }
-        .buttonStyle(.glassProminent)
+        .glassProminentButtonStyle()
     }
 
-    private func tip(_ symbol: String, _ text: String) -> some View {
+    private func tip(_ symbol: String, _ text: LocalizedStringKey) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: symbol)
                 .foregroundStyle(.tint)

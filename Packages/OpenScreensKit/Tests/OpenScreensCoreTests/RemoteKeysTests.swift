@@ -248,8 +248,8 @@ struct RemoteShortcutTests {
         let keys = SpecialKey.allCases
         #expect(keys.allSatisfy { $0.keysym != 0 })
         #expect(Set(keys.map(\.keysym)).count == keys.count)
-        #expect(keys.allSatisfy { !$0.title.key.isEmpty && !$0.glyph.isEmpty })
-        #expect(Set(keys.map(\.title.key)).count == keys.count)
+        #expect(keys.allSatisfy { !$0.title.isEmpty && !$0.glyph.isEmpty })
+        #expect(Set(keys.map(\.title)).count == keys.count)
         #expect(Set(keys.map(\.glyph)).count == keys.count)
     }
 
@@ -277,17 +277,17 @@ struct RemoteShortcutTests {
         #expect(RemoteKey.character("Q").keysym == 0x71)
         #expect(RemoteKey.character("5").keysym == 0x35)
         #expect(RemoteKey.character("q").glyph == "Q")
-        #expect(String(localized: RemoteKey.character("q").title) == "Q")
+        #expect(RemoteKey.character("q").title == "Q")
         #expect(RemoteKey.character("").keysym == 0)
     }
 
     @Test func specialAndFunctionKeysUseTheirOwnKeysyms() {
         #expect(RemoteKey.special(.escape).keysym == Keysym.escape)
         #expect(RemoteKey.special(.escape).glyph == "⎋")
-        #expect(RemoteKey.special(.escape).title.key == "Escape")
+        #expect(RemoteKey.special(.escape).title == "Escape")
         #expect(RemoteKey.function(5).keysym == Keysym.function(5))
         #expect(RemoteKey.function(5).glyph == "F5")
-        #expect(String(localized: RemoteKey.function(5).title) == "F5")
+        #expect(RemoteKey.function(5).title == "F5")
         #expect(RemoteKey.function(0).keysym == 0)
         #expect(RemoteKey.function(25).keysym == 0)
     }
@@ -398,6 +398,24 @@ struct RemoteShortcutTests {
 
         let linux = RemoteShortcut.builtIn(for: .linux)
         #expect(try #require(linux.first { $0.name == "Ctrl+Alt+Del" }).displayString(for: .linux) == "Ctrl+Alt+Del")
+    }
+
+    /// The Return key was a blue emoji in the key bar of an iPad.
+    @Test func noKeyIsDrawnAsAnEmoji() {
+        for key in SpecialKey.allCases {
+            let scalars = Array(key.glyph.unicodeScalars)
+            for (index, scalar) in scalars.enumerated() where scalar.properties.isEmoji && !scalar.isASCII {
+                #expect(scalars.indices.contains(index + 1) && scalars[index + 1] == "\u{FE0E}", "\(key)")
+            }
+        }
+    }
+
+    @Test func aMenuSaysKeysThatAreTheNameOnce() throws {
+        let linux = RemoteShortcut.builtIn(for: .linux)
+        let ctrlAltDel = try #require(linux.first { $0.name == "Ctrl+Alt+Del" })
+        #expect(ctrlAltDel.menuTitle(for: .linux) == "Ctrl+Alt+Del")
+        let terminal = try #require(linux.first { $0.name == "Terminal" })
+        #expect(terminal.menuTitle(for: .linux) == "Terminal   Ctrl+Alt+T")
     }
 
     @Test func builtInPCShortcutsAreLiteralPCKeyCombinations() throws {
