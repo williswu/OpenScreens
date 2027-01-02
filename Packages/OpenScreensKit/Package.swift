@@ -7,7 +7,7 @@ let package = Package(
     defaultLocalization: "en",
     platforms: [
         .iOS(.v26),
-        .macOS(.v26),
+        .macOS(.v15),
     ],
     products: [
         .library(name: "OpenScreensCore", targets: ["OpenScreensCore"]),
@@ -21,6 +21,9 @@ let package = Package(
         // Performance), remote audio and clipboard. MIT licensed, vendored with
         // a small set of local changes — see Vendor/README.md.
         .package(path: "../../Vendor/rootshell-vnc"),
+        // Remote Desktop: OpenScreens' own RDP client, which runs a session
+        // through the engine above as a protocol beside RFB.
+        .package(path: "../RDP"),
         // SSH transport used for secure tunnels and SFTP file transfer.
         .package(url: "https://github.com/apple/swift-nio-ssh.git", from: "0.15.1"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.95.0"),
@@ -37,6 +40,7 @@ let package = Package(
             dependencies: [
                 .product(name: "RFBProtocol", package: "rootshell-vnc"),
                 .product(name: "RFBTransport", package: "rootshell-vnc"),
+                .product(name: "RDP", package: "RDP"),
                 .product(name: "NIOSSH", package: "swift-nio-ssh"),
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOPosix", package: "swift-nio"),
@@ -80,14 +84,20 @@ let package = Package(
 
         .testTarget(
             name: "OpenScreensCoreTests",
-            dependencies: ["OpenScreensCore"],
+            // The interface is here for the Files window's model and for
+            // sessions through SSH, which are tested against the servers
+            // these tests have.
+            dependencies: ["OpenScreensCore", "OpenScreensUI", "RFBTestServer"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
 
         // End-to-end: a real session against the test server on loopback.
         .testTarget(
             name: "OpenScreensUITests",
-            dependencies: ["OpenScreensUI", "OpenScreensCore", "RFBTestServer"],
+            dependencies: [
+                "OpenScreensUI", "OpenScreensCore", "RFBTestServer",
+                .product(name: "rootshellVNC", package: "rootshell-vnc"),
+            ],
             swiftSettings: [
                 .swiftLanguageMode(.v6),
                 .defaultIsolation(MainActor.self),

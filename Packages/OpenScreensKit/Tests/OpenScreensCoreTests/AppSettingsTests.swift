@@ -29,10 +29,14 @@ private final class ThrowawayDefaults {
 private struct Preferences: Equatable {
     var defaultConnection: ConnectionSettings
     var libraryLayout: LibraryLayout
+    var libraryCardSize: LibraryCardSize
+    var groupsLibraryByTag: Bool
     var librarySort: LibrarySort
     var showsNearbyComputers: Bool
     var savesSessionPreviews: Bool
     var showsStatisticsOverlay: Bool
+    var alwaysShowsToolbarInFullScreen: Bool
+    var opensSessionsInTabs: Bool
     var keepsDisplayAwake: Bool
     var confirmsDisconnect: Bool
     var hapticFeedback: Bool
@@ -45,15 +49,21 @@ private struct Preferences: Equatable {
     var tailscaleEnabled: Bool
     var tailnet: String
     var hidesOfflineTailscaleDevices: Bool
+    var mcpServerEnabled: Bool
+    var mcpServerPort: Int
 
     @MainActor
     init(_ settings: AppSettings) {
         defaultConnection = settings.defaultConnection
         libraryLayout = settings.libraryLayout
+        libraryCardSize = settings.libraryCardSize
+        groupsLibraryByTag = settings.groupsLibraryByTag
         librarySort = settings.librarySort
         showsNearbyComputers = settings.showsNearbyComputers
         savesSessionPreviews = settings.savesSessionPreviews
         showsStatisticsOverlay = settings.showsStatisticsOverlay
+        alwaysShowsToolbarInFullScreen = settings.alwaysShowsToolbarInFullScreen
+        opensSessionsInTabs = settings.opensSessionsInTabs
         keepsDisplayAwake = settings.keepsDisplayAwake
         confirmsDisconnect = settings.confirmsDisconnect
         hapticFeedback = settings.hapticFeedback
@@ -66,6 +76,8 @@ private struct Preferences: Equatable {
         tailscaleEnabled = settings.tailscaleEnabled
         tailnet = settings.tailnet
         hidesOfflineTailscaleDevices = settings.hidesOfflineTailscaleDevices
+        mcpServerEnabled = settings.mcpServerEnabled
+        mcpServerPort = settings.mcpServerPort
     }
 }
 
@@ -84,10 +96,14 @@ struct AppSettingsTests {
         connection.sharedClipboard = false
         settings.defaultConnection = connection
         settings.libraryLayout = .list
+        settings.libraryCardSize = .compact
+        settings.groupsLibraryByTag = true
         settings.librarySort = .lastConnected
         settings.showsNearbyComputers = false
         settings.savesSessionPreviews = false
         settings.showsStatisticsOverlay = true
+        settings.alwaysShowsToolbarInFullScreen = true
+        settings.opensSessionsInTabs = true
         settings.keepsDisplayAwake = false
         settings.confirmsDisconnect = true
         settings.hapticFeedback = false
@@ -103,6 +119,8 @@ struct AppSettingsTests {
         settings.tailscaleEnabled = false
         settings.tailnet = "example.org"
         settings.hidesOfflineTailscaleDevices = true
+        settings.mcpServerEnabled = true
+        settings.mcpServerPort = 31234
     }
 
     @Test func aFreshInstallStartsWithTheDefaults() throws {
@@ -111,10 +129,15 @@ struct AppSettingsTests {
 
         #expect(settings.defaultConnection == ConnectionSettings())
         #expect(settings.libraryLayout == .grid)
+        #expect(settings.libraryCardSize == .regular)
+        #expect(!settings.groupsLibraryByTag)
         #expect(settings.librarySort == .manual)
         #expect(settings.showsNearbyComputers)
         #expect(settings.savesSessionPreviews)
         #expect(!settings.showsStatisticsOverlay)
+        // Full screen is the remote screen's, all of it, until asked otherwise.
+        #expect(!settings.alwaysShowsToolbarInFullScreen)
+        #expect(!settings.opensSessionsInTabs)
         #expect(settings.keepsDisplayAwake)
         #expect(!settings.confirmsDisconnect)
         #expect(settings.hapticFeedback)
@@ -129,6 +152,8 @@ struct AppSettingsTests {
         #expect(settings.tailscaleEnabled)
         #expect(settings.tailnet == "-")
         #expect(!settings.hidesOfflineTailscaleDevices)
+        #expect(!settings.mcpServerEnabled)
+        #expect(settings.mcpServerPort == AppSettings.defaultMCPServerPort)
     }
 
     @Test func everyPreferenceSurvivesARelaunch() throws {
@@ -142,10 +167,14 @@ struct AppSettingsTests {
         // Every field really did move away from its default…
         #expect(changed.defaultConnection != untouched.defaultConnection)
         #expect(changed.libraryLayout != untouched.libraryLayout)
+        #expect(changed.libraryCardSize != untouched.libraryCardSize)
+        #expect(changed.groupsLibraryByTag != untouched.groupsLibraryByTag)
         #expect(changed.librarySort != untouched.librarySort)
         #expect(changed.showsNearbyComputers != untouched.showsNearbyComputers)
         #expect(changed.savesSessionPreviews != untouched.savesSessionPreviews)
         #expect(changed.showsStatisticsOverlay != untouched.showsStatisticsOverlay)
+        #expect(changed.alwaysShowsToolbarInFullScreen != untouched.alwaysShowsToolbarInFullScreen)
+        #expect(changed.opensSessionsInTabs != untouched.opensSessionsInTabs)
         #expect(changed.keepsDisplayAwake != untouched.keepsDisplayAwake)
         #expect(changed.confirmsDisconnect != untouched.confirmsDisconnect)
         #expect(changed.hapticFeedback != untouched.hapticFeedback)
@@ -158,6 +187,8 @@ struct AppSettingsTests {
         #expect(changed.tailscaleEnabled != untouched.tailscaleEnabled)
         #expect(changed.tailnet != untouched.tailnet)
         #expect(changed.hidesOfflineTailscaleDevices != untouched.hidesOfflineTailscaleDevices)
+        #expect(changed.mcpServerEnabled != untouched.mcpServerEnabled)
+        #expect(changed.mcpServerPort != untouched.mcpServerPort)
 
         // …and a new instance on the same defaults reads all of it back.
         #expect(Preferences(AppSettings(defaults: scratch.defaults)) == changed)
@@ -177,6 +208,127 @@ struct AppSettingsTests {
         // The settings keep working after a reset.
         settings.tailnet = "example.org"
         #expect(AppSettings(defaults: scratch.defaults).tailnet == "example.org")
+    }
+
+    /// Where the question about a star stands is kept like a preference and
+    /// is not one: a reset must not bring an answered question back.
+    @Test func theQuestionAboutAStarSurvivesARelaunchAndAReset() throws {
+        let scratch = try ThrowawayDefaults()
+        let settings = AppSettings(defaults: scratch.defaults)
+        #expect(settings.supportPrompt == SupportPrompt())
+
+        var prompt = SupportPrompt()
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        for index in 0..<SupportPrompt.Rule.sessionsBeforeAsking {
+            prompt.sessionUsed(
+                connectedFor: SupportPrompt.Rule.usefulSessionLength,
+                at: start + Double(index) * SupportPrompt.Rule.timeBeforeAsking)
+        }
+        prompt.decline(at: start + 30 * 24 * 60 * 60)
+        #expect(prompt.timesDeclined == 1)
+        settings.supportPrompt = prompt
+
+        // Under a name that is on disk on every device from now on.
+        #expect(scratch.defaults.data(forKey: "supportPrompt") != nil)
+        #expect(AppSettings(defaults: scratch.defaults).supportPrompt == prompt)
+
+        settings.reset()
+        #expect(settings.supportPrompt == prompt)
+        #expect(AppSettings(defaults: scratch.defaults).supportPrompt == prompt)
+    }
+
+    /// The system asks about the local network once. After everything was
+    /// erased with Nearby open, nothing looked for computers any more.
+    @Test func havingLookedNearbySurvivesARelaunchAndAReset() throws {
+        let scratch = try ThrowawayDefaults()
+        let settings = AppSettings(defaults: scratch.defaults)
+        #expect(!settings.hasLookedNearby)
+        settings.hasLookedNearby = true
+        settings.reset()
+        #expect(settings.hasLookedNearby)
+        #expect(AppSettings(defaults: scratch.defaults).hasLookedNearby)
+    }
+
+    /// What was used today of High Performance is no preference: a reset is
+    /// not a way to more of it. Nor does it take away what was bought.
+    @Test func whatWasUsedAndWhatWasBoughtSurviveARelaunchAndAReset() throws {
+        let scratch = try ThrowawayDefaults()
+        let settings = AppSettings(defaults: scratch.defaults)
+        #expect(settings.highPerformanceAllowance == HighPerformanceAllowance())
+        #expect(!settings.hadProWhenLastAsked)
+
+        var allowance = HighPerformanceAllowance()
+        allowance.use(600, at: Date(timeIntervalSinceReferenceDate: 820_000_000))
+        settings.highPerformanceAllowance = allowance
+        settings.hadProWhenLastAsked = true
+        #expect(AppSettings(defaults: scratch.defaults).highPerformanceAllowance == allowance)
+        #expect(AppSettings(defaults: scratch.defaults).hadProWhenLastAsked)
+
+        settings.reset()
+        #expect(settings.highPerformanceAllowance == allowance)
+        #expect(settings.hadProWhenLastAsked)
+        #expect(AppSettings(defaults: scratch.defaults).highPerformanceAllowance == allowance)
+        #expect(AppSettings(defaults: scratch.defaults).hadProWhenLastAsked)
+    }
+
+    /// Nobody is asked anew for having reset the settings.
+    @Test func whatWasAskedSurvivesARelaunchAndAReset() throws {
+        let scratch = try ThrowawayDefaults()
+        let settings = AppSettings(defaults: scratch.defaults)
+        #expect(settings.proPrompt == ProPrompt())
+        #expect(settings.ratingPrompt == RatingPrompt())
+
+        let then = Date(timeIntervalSinceReferenceDate: 820_000_000)
+        var seen = ProPrompt()
+        seen.wasSeen(at: then)
+        settings.proPrompt = seen
+        var rated = RatingPrompt()
+        rated.sessionUsed(connectedFor: 600, at: then)
+        rated.wasAsked(at: then)
+        settings.ratingPrompt = rated
+        #expect(AppSettings(defaults: scratch.defaults).proPrompt == seen)
+        #expect(AppSettings(defaults: scratch.defaults).ratingPrompt == rated)
+
+        settings.reset()
+        #expect(settings.proPrompt == seen)
+        #expect(settings.ratingPrompt == rated)
+        #expect(AppSettings(defaults: scratch.defaults).proPrompt == seen)
+        #expect(AppSettings(defaults: scratch.defaults).ratingPrompt == rated)
+    }
+
+    /// Resetting the settings is no answer to a purchase that somebody has
+    /// yet to agree to.
+    @Test func thatAPurchaseIsWaitedForIsKept() throws {
+        let scratch = try ThrowawayDefaults()
+        let settings = AppSettings(defaults: scratch.defaults)
+        #expect(settings.askedForProApproval == nil)
+        let asked = Date(timeIntervalSince1970: 1_800_000_000)
+        settings.askedForProApproval = asked
+        settings.reset()
+        #expect(settings.askedForProApproval == asked)
+        #expect(AppSettings(defaults: scratch.defaults).askedForProApproval == asked)
+        settings.askedForProApproval = nil
+        #expect(AppSettings(defaults: scratch.defaults).askedForProApproval == nil)
+    }
+
+    /// Which computers went without it is remembered, and is erased with
+    /// everything else about them.
+    @Test func whichComputersHaveNoHighPerformanceIsRememberedAndErased() throws {
+        let scratch = try ThrowawayDefaults()
+        let settings = AppSettings(defaults: scratch.defaults)
+        #expect(settings.computersWithoutHighPerformance.isEmpty)
+        let intel = UUID()
+        settings.computersWithoutHighPerformance = [intel]
+        #expect(AppSettings(defaults: scratch.defaults).computersWithoutHighPerformance == [intel])
+        let shared = UUID()
+        settings.computersWithOwnSession = [shared]
+        #expect(AppSettings(defaults: scratch.defaults).computersWithOwnSession == [shared])
+
+        settings.reset()
+        #expect(settings.computersWithoutHighPerformance.isEmpty)
+        #expect(AppSettings(defaults: scratch.defaults).computersWithoutHighPerformance.isEmpty)
+        #expect(settings.computersWithOwnSession.isEmpty)
+        #expect(AppSettings(defaults: scratch.defaults).computersWithOwnSession.isEmpty)
     }
 
     @Test func changingOnePreferenceLeavesTheOthersAlone() throws {
@@ -221,6 +373,7 @@ struct AppSettingsTests {
         let scratch = try ThrowawayDefaults()
         let stored = scratch.defaults
         stored.set("carousel", forKey: "libraryLayout")
+        stored.set("giant", forKey: "libraryCardSize")
         stored.set("popularity", forKey: "librarySort")
         stored.set(["keyboard", "teleporter", "files"], forKey: "toolbarItems")
         stored.set(Data("not json".utf8), forKey: "defaultConnection")
@@ -230,6 +383,7 @@ struct AppSettingsTests {
         let settings = AppSettings(defaults: stored)
 
         #expect(settings.libraryLayout == .grid)
+        #expect(settings.libraryCardSize == .regular)
         #expect(settings.librarySort == .manual)
         // Buttons this version has are kept, in order; the rest are dropped.
         #expect(settings.toolbarItems == [.keyboard, .files])
@@ -245,10 +399,14 @@ struct AppSettingsTests {
         let stored = scratch.defaults
 
         #expect(stored.string(forKey: "libraryLayout") == "list")
+        #expect(stored.string(forKey: "libraryCardSize") == "compact")
+        #expect(stored.object(forKey: "groupsLibraryByTag") as? Bool == true)
         #expect(stored.string(forKey: "librarySort") == "lastConnected")
         #expect(stored.object(forKey: "showsNearbyComputers") as? Bool == false)
         #expect(stored.object(forKey: "savesSessionPreviews") as? Bool == false)
         #expect(stored.object(forKey: "showsStatisticsOverlay") as? Bool == true)
+        #expect(stored.object(forKey: "alwaysShowsToolbarInFullScreen") as? Bool == true)
+        #expect(stored.object(forKey: "opensSessionsInTabs") as? Bool == true)
         #expect(stored.object(forKey: "keepsDisplayAwake") as? Bool == false)
         #expect(stored.object(forKey: "confirmsDisconnect") as? Bool == true)
         #expect(stored.object(forKey: "hapticFeedback") as? Bool == false)
@@ -260,6 +418,8 @@ struct AppSettingsTests {
         #expect(stored.object(forKey: "tailscaleEnabled") as? Bool == false)
         #expect(stored.string(forKey: "tailnet") == "example.org")
         #expect(stored.object(forKey: "hidesOfflineTailscaleDevices") as? Bool == true)
+        #expect(stored.object(forKey: "mcpServerEnabled") as? Bool == true)
+        #expect(stored.object(forKey: "mcpServerPort") as? Int == 31234)
         #expect(stored.data(forKey: "defaultConnection") != nil)
         #expect(stored.data(forKey: "customShortcuts") != nil)
     }
@@ -273,13 +433,16 @@ struct LibraryPresentationTests {
     private func computer(
         _ name: String,
         host: String = "host.local",
+        port: Int = Computer.defaultPort,
         kind: ComputerKind = .mac,
+        remoteProtocol: ScreenSharingProtocol = .vnc,
+        tags: [String] = [],
         lastConnected: TimeInterval? = nil,
         sortIndex: Int = 0
     ) -> Computer {
         Computer(
-            name: name, host: host, kind: kind,
-            lastConnectedAt: lastConnected.map(stamp.addingTimeInterval), sortIndex: sortIndex)
+            name: name, host: host, port: port, kind: kind, remoteProtocol: remoteProtocol,
+            tags: tags, lastConnectedAt: lastConnected.map(stamp.addingTimeInterval), sortIndex: sortIndex)
     }
 
     @Test func manualOrderFollowsTheSortIndex() {
@@ -320,26 +483,83 @@ struct LibraryPresentationTests {
         #expect(sorted.map(\.name) == ["Alpha", "Alpha", "Beta", "Delta", "Gamma", "Zed"])
     }
 
+    @Test func addressOrderComparesAddressesNaturallyThenName() {
+        let computers = [
+            computer("Ten", host: "10.0.0.10"),
+            computer("Two", host: "10.0.0.2"),
+            computer("Custom Port", host: "10.0.0.2", port: 5901),
+            computer("Alpha", host: "alpha.local"),
+        ]
+        #expect(LibrarySort.address.sorted(computers).map(\.name)
+            == ["Two", "Custom Port", "Ten", "Alpha"])
+    }
+
+    @Test func protocolOrderGroupsByProtocolThenName() {
+        let computers = [
+            computer("Mac", host: "mac.local", kind: .mac, remoteProtocol: .vnc),
+            computer("Win B", host: "winb.local", kind: .windows, remoteProtocol: .rdp),
+            computer("Linux", host: "lin.local", kind: .linux, remoteProtocol: .vnc),
+            computer("Win A", host: "wina.local", kind: .windows, remoteProtocol: .rdp),
+        ]
+        #expect(LibrarySort.remoteProtocol.sorted(computers).map(\.name)
+            == ["Win A", "Win B", "Linux", "Mac"])
+    }
+
+    @Test func tagSectionsGroupMultiTaggedComputersAndPutUntaggedLast() {
+        let sql = computer("DB-1", tags: ["SQL", "Backup"])
+        let print = computer("Print-1", tags: ["Print"])
+        let sql2 = computer("DB-2", tags: ["sql"])
+        let plain = computer("Scratch", tags: [])
+        let sections = LibraryTagSection.group([sql, print, sql2, plain])
+
+        #expect(sections.map(\.tag) == ["Backup", "Print", "SQL", nil])
+        #expect(sections[0].computers.map(\.name) == ["DB-1"])
+        #expect(sections[1].computers.map(\.name) == ["Print-1"])
+        #expect(sections[2].computers.map(\.name) == ["DB-1", "DB-2"])
+        #expect(sections[3].computers.map(\.name) == ["Scratch"])
+        #expect(sections[3].title == "Untagged")
+    }
+
+    /// Every computer that came under a tag had all those before it copied
+    /// again. The library is grouped anew with each letter typed into its
+    /// search.
+    @Test func groupingManyComputersUnderOneTagIsQuick() {
+        let computers = (0..<4000).map { computer("Computer \($0)", tags: ["Office"]) }
+
+        // The processor time of this thread, which other tests running at
+        // the same moment do not add to.
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        let sections = LibraryTagSection.group(computers)
+        let used = Duration.nanoseconds(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
+
+        #expect(sections.map(\.computers.count) == [4000])
+        // Some 5 ms on an M5 Max. With the copying it was half a second.
+        #expect(used < .milliseconds(100))
+    }
+
     @Test func sortingDoesNotAddOrDropComputers() {
         let computers = (0..<20).map { index in
-            computer("Computer \(index % 7)", kind: ComputerKind.allCases[index % 5],
+            computer("Computer \(index % 7)", host: "host-\(index).local",
+                     kind: ComputerKind.allCases[index % 5],
+                     remoteProtocol: index.isMultiple(of: 2) ? .vnc : .rdp,
                      lastConnected: index.isMultiple(of: 3) ? nil : Double(index), sortIndex: index % 4)
         }
         for sort in LibrarySort.allCases {
             #expect(Set(sort.sorted(computers).map(\.id)) == Set(computers.map(\.id)))
             #expect(sort.sorted(computers).count == computers.count)
-            #expect(!sort.title.key.isEmpty)
+            #expect(!sort.title.isEmpty)
         }
-        #expect(LibrarySort.allCases.map(\.title.key) == ["Manual", "Name", "Last Connected", "Kind"])
+        #expect(LibrarySort.allCases.map(\.title)
+            == ["Manual", "Name", "Last Connected", "Address", "Protocol", "Kind"])
     }
 
     @Test func layoutsAndToolbarButtonsAreLabelled() {
-        #expect(LibraryLayout.allCases.map(\.title.key) == ["Grid", "List"])
+        #expect(LibraryLayout.allCases.map(\.title) == ["Grid", "List"])
         #expect(LibraryLayout.allCases.allSatisfy { !$0.symbolName.isEmpty })
 
         let buttons = ToolbarItemKind.allCases
-        #expect(buttons.allSatisfy { !$0.title.key.isEmpty && !$0.symbolName.isEmpty })
-        #expect(Set(buttons.map(\.title.key)).count == buttons.count)
+        #expect(buttons.allSatisfy { !$0.title.isEmpty && !$0.symbolName.isEmpty })
+        #expect(Set(buttons.map(\.title)).count == buttons.count)
 
         // The default toolbar offers each of its buttons once.
         let defaults = ToolbarItemKind.defaultItems

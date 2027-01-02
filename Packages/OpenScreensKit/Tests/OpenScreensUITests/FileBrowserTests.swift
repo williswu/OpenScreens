@@ -72,6 +72,26 @@ struct FileBrowserTests {
         #expect(transfer.skippedNote == "12 items with names that cannot be shown were skipped.")
     }
 
+    /// There is room for a few. The last few were shown whatever became of
+    /// the others, so of ten files copied at once neither the one under way
+    /// nor one that had failed was among them.
+    @Test func theTransfersShownAreTheOnesToKnowAbout() {
+        func shown(_ states: [FileBrowser.Transfer.State]) -> [String] {
+            let transfers = states.enumerated().map { index, state in
+                FileBrowser.Transfer(name: "\(index + 1)", isUpload: true, state: state)
+            }
+            return FileBrowser.mostTelling(of: transfers, limit: 4).map(\.name)
+        }
+        let failed = FileBrowser.Transfer.State.failed("Permission denied")
+
+        #expect(shown([failed, .finished, .running] + Array(repeating: .waiting, count: 7)) == ["1", "3", "4", "5"])
+        #expect(shown([failed] + Array(repeating: .finished, count: 9)) == ["1", "8", "9", "10"])
+        #expect(shown(Array(repeating: .finished, count: 10)) == ["7", "8", "9", "10"])
+        #expect(shown(Array(repeating: failed, count: 6) + [.running, .waiting]) == ["4", "5", "6", "7"])
+        #expect(shown([.finished, .cancelled]) == ["1", "2"])
+        #expect(shown([]) == [])
+    }
+
     @Test func aFolderSaysWhenItHoldsMoreThanIsShown() {
         #expect(FileBrowser.unlistedNote(for: 0) == nil)
         #expect(FileBrowser.unlistedNote(for: 1) == "1 item with a name that cannot be shown is not listed.")
@@ -82,6 +102,27 @@ struct FileBrowserTests {
         #expect(FileBrowser.join("/Users/me", "Desktop") == "/Users/me/Desktop")
         #expect(FileBrowser.join("/", "tmp") == "/tmp")
         #expect(FileBrowser.join("/Users/me/", "Desktop") == "/Users/me/Desktop")
+    }
+
+    /// The system takes the picker down before it hands over what was picked.
+    /// What the picker was for went with it, so that Upload and Download
+    /// asked for files and folders and then copied nothing.
+    @Test func whatAPickerIsForOutlastsThePicker() {
+        let item = SFTPItem(
+            name: "Report.pdf", directory: "/", attributes: SFTPAttributes(size: 12, mode: 0o100644))
+        var picking = FilePicking()
+
+        picking.begin(.download([item]))
+        #expect(picking.isPresented)
+        #expect(picking.picksFolder)
+        picking.isPresented = false
+        #expect(picking.purpose == .download([item]))
+
+        picking.begin(.upload)
+        #expect(picking.isPresented)
+        #expect(!picking.picksFolder)
+        picking.isPresented = false
+        #expect(picking.purpose == .upload)
     }
 
     @Test func aBrowserWithNothingSavedAsksWhoToSignInAs() {

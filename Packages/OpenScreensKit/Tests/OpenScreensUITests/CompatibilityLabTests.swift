@@ -1,3 +1,4 @@
+#if os(macOS)
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -5,8 +6,8 @@ import OpenScreensCore
 import Testing
 @testable import OpenScreensUI
 
-/// The servers of `scripts/compat-lab`: TigerVNC, x11vnc and wayvnc, set up
-/// the ways people set them up. Each test opens a real session to one of
+/// The servers of `scripts/compat-lab`: TigerVNC, x11vnc, wayvnc, TurboVNC
+/// and KDE's Desktop Sharing, set up the ways people set them up. Each test opens a real session to one of
 /// them and then looks inside the lab at what arrived there.
 ///
 /// The lab is a container that has to be running, so these tests are skipped
@@ -19,6 +20,13 @@ nonisolated enum CompatibilityLab {
     static let password = "secret12"
     static let user = "demo"
     static let userPassword = "demo-secret"
+    /// Whether to measure how fast a session is as well, which takes a while
+    /// and says nothing about whether it works.
+    static let measuresSpeed = ProcessInfo.processInfo.environment["OPENSCREENS_COMPAT_LAB_SPEED"] != nil
+    /// How much passes the narrowest place between here and there when the
+    /// speed is measured. As much as there is, if it is not set.
+    static let megabitsPerSecond = ProcessInfo.processInfo.environment["OPENSCREENS_COMPAT_LAB_MEGABITS"]
+        .flatMap(Double.init)
 
     /// What a server shares, which decides how to look at it from inside.
     enum Desktop: Sendable {
@@ -48,8 +56,13 @@ nonisolated enum CompatibilityLab {
         /// Whether the server signs in with a key of its own (RSA-AES).
         var presentsKey = false
         /// Whether text other than Latin-1 survives the clipboard. It takes
-        /// the clipboard extension TigerVNC introduced, which x11vnc lacks.
+        /// the clipboard extension TigerVNC introduced, which x11vnc lacks,
+        /// or a server that reads it as UTF-8, as KDE's Desktop Sharing does.
         var clipboardIsUnicode = true
+        /// Whether it survives on the way here too, when that differs. KDE's
+        /// Desktop Sharing sends UTF-8 but counts its length in UTF-16
+        /// units, so only ASCII arrives whole.
+        var clipboardFromServerIsUnicode: Bool?
         /// Where the server writes down the text it is sent, when asking
         /// the desktop for it does not work. x11vnc keeps what it is sent
         /// to itself until something pastes, and in a display with nothing
@@ -98,6 +111,12 @@ nonisolated enum CompatibilityLab {
         Server(name: "wayvnc, no sign-in", port: 5921, desktop: .wayland("open")),
         Server(name: "wayvnc, as Raspberry Pi OS sets it up", port: 5922, desktop: .wayland("pi"),
                username: user, password: userPassword, presentsKey: true, encryption: "AES-256"),
+        Server(name: "TurboVNC, VNC password", port: 5931, desktop: .x11(31),
+               password: password),
+        Server(name: "TurboVNC, TLS and a VNC password", port: 5932, desktop: .x11(32),
+               password: password, selfSigned: true, encryption: "TLS"),
+        Server(name: "KDE's Desktop Sharing, unattended access", port: 5941, desktop: .x11(41),
+               password: password, clipboardFromServerIsUnicode: false, resizes: false),
     ]
 
     /// The servers that have to be vouched for before a session opens.
@@ -289,6 +308,43 @@ struct CompatibilityLabTests {
         #expect(matches, "arrived as: \(typed)")
     }
 
+    /// Type Password types the saved password where the focus is, and
+    /// nothing around it: no click, nothing selected or deleted first and
+    /// no Return after.
+    @Test(arguments: CompatibilityLab.servers.filter { $0.password != nil })
+    func theSavedPasswordIsTypedAndNothingElse(_ server: Server) async throws {
+        let (session, model) = try open(server)
+        defer { model.sessions.close(session) }
+        _ = await connect(session)
+        guard session.phase == .connected else {
+            Issue.record("\(session.phase)")
+            return
+        }
+        _ = await waitUntil { session.screenshot() != nil }
+        #expect(session.canTypePassword)
+
+        // The terminal has the keyboard while the pointer is over it.
+        session.pointer(buttons: [], at: CGPoint(x: 300, y: 200))
+        try await Task.sleep(for: .milliseconds(300))
+        let file = "/tmp/password-\(server.port)"
+        CompatibilityLab.run(server.desktop, "rm -f \(file)")
+        // For four seconds the terminal hands over every byte as it comes:
+        // a Return, a Control-A or a Delete would be there too.
+        session.type("s=$(stty -g); stty raw -echo; timeout --foreground 4 cat > \(file); stty \"$s\"\n")
+        try await Task.sleep(for: .seconds(1))
+        session.typePassword()
+        try await Task.sleep(for: .seconds(4))
+
+        let password = try #require(server.password)
+        let expected = password.utf8.map { String(format: "%02x", $0) }.joined(separator: " ")
+        var typed = ""
+        let matches = await waitUntil(timeout: .seconds(5)) {
+            typed = CompatibilityLab.run(server.desktop, "od -An -tx1 -v \(file) 2>/dev/null | tr -s ' \\n' ' '")
+            return typed == expected
+        }
+        #expect(matches, "arrived as bytes: \(typed)")
+    }
+
     @Test(arguments: CompatibilityLab.servers)
     func thePointerArrivesWhereItWasPut(_ server: Server) async throws {
         guard case .x11 = server.desktop else { return }
@@ -353,8 +409,8 @@ struct CompatibilityLabTests {
         // clipboard of whoever is running this.
         session.engine.setRemoteSharedClipboardEnabled(true)
         try await Task.sleep(for: .milliseconds(300))
-        let text = (server.clipboardIsUnicode ? "Copied there: çğış € " : "Copied there: ")
-            + "\(server.port)"
+        let unicode = server.clipboardFromServerIsUnicode ?? server.clipboardIsUnicode
+        let text = (unicode ? "Copied there: çğış € " : "Copied there: ") + "\(server.port)"
         let copy = switch server.desktop {
         case .x11: "printf '%s' '\(text)' | xclip -i -selection clipboard -loops 0 >/dev/null 2>&1 &"
         case .wayland: "printf '%s' '\(text)' | wl-copy >/dev/null 2>&1 &"
@@ -423,6 +479,58 @@ struct CompatibilityLabTests {
         #expect(session.statistics?.encryption == expected)
     }
 
+    /// How often text that keeps changing arrives from a server that is far
+    /// away, by how many milliseconds it takes to get there and back. It
+    /// prints what it measures, for `docs/PERFORMANCE.md`, and only expects
+    /// that something came: how much depends on the Mac it runs on.
+    ///
+    /// `scripts/compat-lab/lab.sh speed` runs it.
+    @Test(.enabled(if: CompatibilityLab.measuresSpeed), arguments: CompatibilityLab.servers, [50, 100])
+    func movingTextFromFarAway(_ server: Server, milliseconds: Int) async throws {
+        let relay = try await FarAwayRelay(
+            to: server.port, roundTrip: .milliseconds(milliseconds),
+            megabitsPerSecond: CompatibilityLab.megabitsPerSecond)
+        defer { relay.stop() }
+        for (what, isWholeScreen) in [("a window of text", false), ("a whole screen", true)] {
+            let terminal = switch server.desktop {
+            case .x11:
+                "xterm -title moving -fa Monospace -fs 11 -geometry \(isWholeScreen ? "160x50" : "80x24")+0+0 -e moving-text.sh"
+            case .wayland:
+                // The lab's desktop makes a window of every terminal that
+                // goes by its usual name.
+                "foot --title=moving \(isWholeScreen ? "--app-id=whole-screen --fullscreen " : "")moving-text.sh"
+            }
+            CompatibilityLab.run(server.desktop, "nohup \(terminal) >/dev/null 2>&1 &")
+            defer { CompatibilityLab.run(server.desktop, "pkill -f '[m]oving-text.sh'") }
+
+            var distant = server
+            distant.port = relay.port
+            let (session, model) = try open(distant)
+            defer { model.sessions.close(session) }
+            _ = await connect(session)
+            guard session.phase == .connected else {
+                Issue.record("\(session.phase)")
+                return
+            }
+            #expect(await waitUntil { session.screenshot() != nil })
+            // A server takes a moment to find out what the way can carry.
+            try await Task.sleep(for: .seconds(2))
+            let before = try #require(await session.engine.currentStatistics())
+            try await Task.sleep(for: .seconds(4))
+            let after = try #require(await session.engine.currentStatistics())
+
+            let seconds = after.capturedAt.timeIntervalSince(before.capturedAt)
+            let updates = Double(
+                after.transport.framebufferUpdateCount - before.transport.framebufferUpdateCount)
+            let kilobytes = Double(
+                after.transport.framebufferBytesReceived - before.transport.framebufferBytesReceived) / 1000
+            print(String(
+                format: "lab: %@, %@, %d ms there and back: %.1f updates a second, %.0f KB each",
+                server.testDescription, what, milliseconds, updates / seconds, kilobytes / max(updates, 1)))
+            #expect(updates > 0)
+        }
+    }
+
     /// Waits for the session to ask about the server's certificate or key.
     private func identityPrompt(_ session: RemoteSession) async -> RemoteSession.HostKeyPrompt? {
         session.start()
@@ -478,7 +586,7 @@ struct CompatibilityLabTests {
             return
         }
         session.answerHostKey(trust: true)
-        #expect(await waitUntil { session.phase == .connected }, "\(session.phase)")
+        #expect(await waitUntil { SessionTesting.isUp(session) }, "\(session.phase)")
     }
 
     @Test(arguments: CompatibilityLab.serversToVouchFor)
@@ -516,7 +624,7 @@ struct CompatibilityLabTests {
 
         // Accepting it puts the new one in place of the old.
         session.answerHostKey(trust: true)
-        #expect(await waitUntil { session.phase == .connected }, "\(session.phase)")
+        #expect(await waitUntil { SessionTesting.isUp(session) }, "\(session.phase)")
         let recorded = try model.trustedServers.all()
         #expect(recorded.count == 1)
         #expect(recorded.first?.keys.map(\.fingerprint) == [prompt.fingerprint])
@@ -615,3 +723,4 @@ private struct Pixels {
             && abs(Int(data[offset + 2]) - colour.2) <= tolerance
     }
 }
+#endif

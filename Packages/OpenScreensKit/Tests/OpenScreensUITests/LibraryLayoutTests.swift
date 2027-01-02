@@ -2,6 +2,7 @@
 import AppKit
 import Foundation
 import OpenScreensCore
+import RFBTestServer
 import SwiftUI
 import Testing
 @testable import OpenScreensUI
@@ -28,6 +29,90 @@ struct LibraryLayoutTests {
             library: LibraryStore(fileURL: nil, backupsDirectory: nil),
             settings: settings,
             credentials: CredentialStore(storage: InMemorySecretStorage()))
+    }
+
+    @Test(arguments: [CGSize(width: 320, height: 200),
+                      CGSize(width: 640, height: 200),
+                      CGSize(width: 200, height: 320)])
+    func aPreviewKeepsTheCardInsideItsColumn(_ screenSize: CGSize) throws {
+        let model = try makeModel()
+        let computer = Computer(name: "Studio", host: "studio.local", settings: .defaults(for: .mac))
+        let image = try #require(DemoDesktop.testCard(
+            width: Int(screenSize.width), height: Int(screenSize.height)))
+        model.previews.save(image, for: computer.id)
+
+        for width in [150.0, 220.0, 340.0] {
+            let placeholder = ImageRenderer(content: ComputerCard(computer: computer)
+                .environment(model))
+            placeholder.proposedSize = ProposedViewSize(width: width, height: nil)
+            model.settings.savesSessionPreviews = false
+            let withoutPreview = try #require(placeholder.nsImage).size
+
+            model.settings.savesSessionPreviews = true
+            let preview = ImageRenderer(content: ComputerCard(computer: computer, isSelected: true)
+                .environment(model))
+            preview.proposedSize = ProposedViewSize(width: width, height: nil)
+            let withPreview = try #require(preview.nsImage).size
+            #expect(abs(withPreview.width - width) < 1,
+                    "preview card exceeds its column: \(withPreview), column \(width)")
+            #expect(abs(withPreview.height - withoutPreview.height) < 1,
+                    "preview changes the card height: \(withPreview) vs \(withoutPreview)")
+        }
+    }
+
+    @Test func compactAndTaggedCardsStayInsideTheirColumn() throws {
+        let model = try makeModel()
+        let computer = Computer(
+            name: "Production Database Server",
+            host: "db-01.internal.example.com",
+            tags: ["SQL", "Backup", "Print", "Replication"],
+            settings: .defaults(for: .linux))
+
+        for (isCompact, width) in [(false, 210.0), (true, 150.0)] {
+            let renderer = ImageRenderer(
+                content: ComputerCard(computer: computer, isCompact: isCompact).environment(model))
+            renderer.proposedSize = ProposedViewSize(width: width, height: nil)
+            let size = try #require(renderer.nsImage).size
+            #expect(size.width <= width + 1, "card exceeded column width \(width): \(size)")
+        }
+    }
+
+    /// A card with tags is taller than one without, and the pictures of a
+    /// row are to stand beside each other all the same.
+    @Test(arguments: LibraryCardSize.allCases, [false, true])
+    func theCardsOfARowStartAtTheSameHeight(_ size: LibraryCardSize, isNarrow: Bool) async throws {
+        let model = try makeModel()
+        let tagged = Computer(
+            name: "Studio", host: "studio.local", tags: ["render"], settings: .defaults(for: .mac))
+        let plain = Computer(name: "Air", host: "air.local", settings: .defaults(for: .mac))
+
+        var frames: [UUID: CGRect] = [:]
+        let grid = LazyVGrid(columns: LibraryGrid.columns(size, isNarrow: isNarrow)) {
+            ForEach([tagged, plain]) { computer in
+                ComputerCard(computer: computer, isCompact: size == .compact)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        frames[computer.id] = $0
+                    }
+            }
+        }
+        let host = NSHostingView(rootView: grid.environment(model).frame(width: 480, height: 400))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 400),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+
+        let deadline = ContinuousClock.now + .seconds(10)
+        while frames.count < 2, ContinuousClock.now < deadline {
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let first = try #require(frames[tagged.id])
+        let second = try #require(frames[plain.id])
+        #expect(second.minX > first.minX, "the two are not beside each other")
+        #expect(first.height > second.height + 5, "tags no longer make a card taller")
+        #expect(abs(first.minY - second.minY) < 0.5, "one starts at \(first.minY), the other at \(second.minY)")
     }
 
     /// The library in a window of the smallest size the app allows, and the
@@ -100,6 +185,54 @@ struct LibraryLayoutTests {
         let frame = split.convert(split.bounds, to: host)
         #expect(frame.minY >= host.bounds.minY - 1, "the split view starts above the window: \(frame)")
         #expect(frame.maxY <= host.bounds.maxY + 1, "the split view ends below the window: \(frame)")
+    }
+
+    /// The app's asking for a star lies at the foot of the library, and is
+    /// made of words that may not be cut short. A window finds out how small
+    /// it may be made by asking its views how small they can be, and such
+    /// words answer for no width at all with a letter to a line: the card
+    /// once asked for more height than any window has, and the library and
+    /// the sidebar were pushed out of theirs.
+    @Test(arguments: [SupportModel.Showing.question, .thanks])
+    func theSplitViewFitsItsWindowWithTheQuestionAtItsFoot(_ showing: SupportModel.Showing) async throws {
+        let model = try makeModel()
+        model.library.add(Computer(
+            name: "Studio", host: "studio.local", settings: .defaults(for: .mac)))
+
+        // How small the window may be made with nothing at its foot.
+        let leastWithout: CGSize
+        do {
+            let (window, host, _) = try await makeWindow(for: model, showing: .all)
+            defer { window.close() }
+            leastWithout = host.fittingSize
+        }
+
+        // A question that is due, in a model that is allowed to ask it.
+        var prompt = SupportPrompt()
+        let start = Date.now - 10 * 24 * 60 * 60
+        for index in 0..<SupportPrompt.Rule.sessionsBeforeAsking {
+            prompt.sessionUsed(
+                connectedFor: SupportPrompt.Rule.usefulSessionLength,
+                at: start + Double(index) * 2 * 24 * 60 * 60)
+        }
+        model.settings.supportPrompt = prompt
+        model.support.isQuiet = false
+        if showing == .thanks {
+            model.support.followedStarLink(fromQuestion: true)
+        }
+        #expect(model.support.showing == showing)
+
+        let (window, host, split) = try await makeWindow(for: model, showing: .all)
+        defer { window.close() }
+
+        let frame = split.convert(split.bounds, to: host)
+        #expect(frame.minY >= host.bounds.minY - 1, "the split view starts above the window: \(frame)")
+        #expect(frame.maxY <= host.bounds.maxY + 1, "the split view ends below the window: \(frame)")
+        // And the window may be made as small as it could be without it.
+        #expect(
+            host.fittingSize.height <= leastWithout.height + 1,
+            "the least window grew from \(leastWithout) to \(host.fittingSize)")
+        #expect(host.fittingSize.width <= leastWithout.width + 1)
     }
 
     /// The notice that an update is waiting lies above the library, beside

@@ -67,9 +67,17 @@ public final class HEVCDecoder: @unchecked Sendable {
     /// cannot be represented by `decode(...)` throwing.
     public typealias FailureCallback = @Sendable (OSStatus, CMTime, UInt32) -> Void
 
+    /// Reports a frame that was decoded and gave no picture: one decoded
+    /// with `showsPicture: false`, or one VideoToolbox dropped. Whatever
+    /// waits for pictures in the order they were sent is told not to wait
+    /// for this one.
+    public typealias NoPictureCallback = @Sendable (CMTime, UInt32) -> Void
+
     private struct CallbackBundle {
         let frame: FrameCallback
         let failure: FailureCallback?
+        let noPicture: NoPictureCallback?
+        let deliversDecodedPictures: Bool
         let outputConverter: HEVCBandOutputConverter
     }
 
@@ -82,9 +90,33 @@ public final class HEVCDecoder: @unchecked Sendable {
 
     // MARK: - Init
 
+    /// Keep PQ metadata and precision intact until presentation.
+    public static func isHDRPicture(_ picture: CVPixelBuffer) -> Bool {
+        CVBufferCopyAttachment(picture, kCVImageBufferTransferFunctionKey, nil) as? String
+            == kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String
+    }
+
+    public static func canPresentDirectly(_ picture: CVPixelBuffer) -> Bool {
+        // Hardware can return compressed or packed 10-bit surfaces too.
+        // Sending any PQ surface through the BGRA converter loses highlights.
+        isHDRPicture(picture) || directlyShownPixelFormats.contains(CVPixelBufferGetPixelFormatType(picture))
+    }
+
+    /// Eight-bit formats supported without conversion.
+    public static let directlyShownPixelFormats: Set<OSType> = [
+        kCVPixelFormatType_444YpCbCr8BiPlanarFullRange,
+        kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange,
+        kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+    ]
+
+    /// - Parameter deliversDecodedPictures: Pass supported native frames
+    ///   through directly. Other pictures are converted to BGRA.
     public init(
         frameCallback: @escaping FrameCallback,
-        failureCallback: FailureCallback? = nil
+        failureCallback: FailureCallback? = nil,
+        noPictureCallback: NoPictureCallback? = nil,
+        deliversDecodedPictures: Bool = false
     ) {
         // Allocate the callback trampoline storage once and keep it alive for
         // the decoder's whole lifetime. VideoToolbox may invoke the output
@@ -95,6 +127,8 @@ public final class HEVCDecoder: @unchecked Sendable {
         storage.initialize(to: CallbackBundle(
             frame: frameCallback,
             failure: failureCallback,
+            noPicture: noPictureCallback,
+            deliversDecodedPictures: deliversDecodedPictures,
             outputConverter: HEVCBandOutputConverter()))
         self.callbackStorage = storage
     }
@@ -209,9 +243,10 @@ public final class HEVCDecoder: @unchecked Sendable {
         // The native decoder returns `444f` (full-range bi-planar 4:4:4). Asking
         // VideoToolbox to return BGRA corrupts dependent compound subframes on
         // Apple silicon even though the native decoded surfaces are clean.
-        // Preserve the native decode surface here; the callback performs an
-        // explicit public Core Image conversion into an IOSurface-backed BGRA
-        // buffer before the frame reaches presentation.
+        // Preserve the native decode surface here. Unless the pictures are
+        // wanted as they are, the callback performs an explicit public Core
+        // Image conversion into an IOSurface-backed BGRA buffer before the
+        // frame reaches presentation.
         let pixelBufferAttributes: [String: Any] = [
             kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
         ]
@@ -240,8 +275,16 @@ public final class HEVCDecoder: @unchecked Sendable {
                     callbacks.failure?(status, presentationTimeStamp, tag)
                     return
                 }
-                guard let pixelBuffer = imageBuffer else { return }
+                guard let pixelBuffer = imageBuffer else {
+                    callbacks.noPicture?(presentationTimeStamp, tag)
+                    return
+                }
 
+                if callbacks.deliversDecodedPictures,
+                   HEVCDecoder.canPresentDirectly(pixelBuffer) {
+                    callbacks.frame(pixelBuffer, presentationTimeStamp, tag)
+                    return
+                }
                 guard let presentationBuffer = callbacks.outputConverter.convert(pixelBuffer)
                 else {
                     callbacks.failure?(kCVReturnError, presentationTimeStamp, tag)
@@ -300,15 +343,18 @@ public final class HEVCDecoder: @unchecked Sendable {
         let hardware = propertyStatus == noErr ? raw as? Bool : nil
         Self.noteDecoder(usesHardware: hardware)
         let dims = CMVideoFormatDescriptionGetDimensions(formatDesc)
+        let delivered = callbackStorage?.pointee.deliversDecodedPictures == true
+            ? "deliveredOutput=native"
+            : "convertedOutput=BGRA"
         VNCLogger(category: "HEVCDecoder").info(
             "VT session: \(dims.width)x\(dims.height) "
                 + "hardwareAccelerated=\(hardware.map(String.init) ?? "unknown") "
-                + "requestedOutput=native convertedOutput=BGRA")
+                + "requestedOutput=native \(delivered)")
         if VNCDiagnostics.isEnabled("ROOTSHELL_VNC_TRACE_DECODE") {
             VNCLogger(category: "HEVCDecoder").debug(
                 "VT session: \(dims.width)x\(dims.height) "
                     + "hardwareAccelerated=\(hardware.map(String.init) ?? "unknown") "
-                    + "requestedOutput=native convertedOutput=BGRA")
+                    + "requestedOutput=native \(delivered)")
         }
     }
 
@@ -347,10 +393,15 @@ public final class HEVCDecoder: @unchecked Sendable {
     /// Feed a complete HEVC access unit for decoding. `frameTag` is handed back
     /// verbatim in the frame callback (we use it to carry the source SSRC).
     /// Each NAL unit should NOT include a start code prefix.
+    ///
+    /// - Parameter showsPicture: Whether the picture comes out of the
+    ///   decoder. A picture decoded only for later pictures to be made from
+    ///   does not.
     public func decode(
         nalUnits: [Data],
         presentationTime: CMTime,
-        frameTag: UInt32 = 0
+        frameTag: UInt32 = 0,
+        showsPicture: Bool = true
     ) throws {
         lock.lock()
         defer { lock.unlock() }
@@ -440,7 +491,10 @@ public final class HEVCDecoder: @unchecked Sendable {
         }
 
         // Decode
-        let decodeFlags = VTDecodeFrameFlags._EnableAsynchronousDecompression
+        var decodeFlags = VTDecodeFrameFlags._EnableAsynchronousDecompression
+        if !showsPicture {
+            decodeFlags.insert(._DoNotOutputFrame)
+        }
         var infoFlagsOut = VTDecodeInfoFlags()
         status = VTDecompressionSessionDecodeFrame(
             session,
@@ -495,9 +549,11 @@ public final class HEVCDecoder: @unchecked Sendable {
 /// BGRA surface consumed by the public presentation path. This conversion must
 /// remain outside VideoToolbox: its requested-output conversion corrupts the
 /// dependent bands in Apple's compound screen-share stream.
+///
+/// The surface is drawn as ``DrawnPictureColour`` says and says so itself.
 private final class HEVCBandOutputConverter: @unchecked Sendable {
     private let context = CIContext(options: [.cacheIntermediates: false])
-    private let outputColorSpace = CGColorSpace(name: CGColorSpace.sRGB)
+    private let outputColorSpace = DrawnPictureColour.space
     private let lock = NSLock()
     private var pool: CVPixelBufferPool?
     private var poolWidth = 0
@@ -522,7 +578,12 @@ private final class HEVCBandOutputConverter: @unchecked Sendable {
             return nil
         }
 
+        // What the decoder's picture says of its colours is true of that
+        // picture and not of this one, which has been drawn into another
+        // range: carried over as it was, it made every later reader take
+        // these numbers for the wrong colours.
         CVBufferPropagateAttachments(source, destination)
+        DrawnPictureColour.mark(destination)
         let image = CIImage(cvPixelBuffer: source)
         context.render(
             image,

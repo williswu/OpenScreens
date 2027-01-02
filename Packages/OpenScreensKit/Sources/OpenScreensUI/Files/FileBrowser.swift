@@ -6,7 +6,8 @@ import OpenScreensCore
 ///
 /// One browser is one SSH connection to the computer: it signs in the way a
 /// secure tunnel would, lists folders, and copies files and folders in both
-/// directions, one transfer at a time.
+/// directions, one transfer at a time. When the connection is lost, the next
+/// thing asked of the browser makes it again.
 @Observable
 public final class FileBrowser: Identifiable {
 
@@ -84,17 +85,41 @@ public final class FileBrowser: Identifiable {
     @ObservationIgnored private let sshKeys: SSHKeyStore
     @ObservationIgnored private let knownHosts: KnownHostsStore
     @ObservationIgnored private var client: SSHClient?
-    @ObservationIgnored private var sftp: SFTPClient?
+    @ObservationIgnored private(set) var sftp: SFTPClient?
     @ObservationIgnored private var listing: [SFTPItem] = []
     @ObservationIgnored private var entered: (username: String, password: String, remember: Bool)?
     @ObservationIgnored private var hostKeyAnswer: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var connectTask: Task<Void, Never>?
-    @ObservationIgnored private var queue: [(id: Transfer.ID, work: Work)] = []
+    @ObservationIgnored private var queue: [Job] = []
     @ObservationIgnored private var runner: Task<Void, Never>?
     @ObservationIgnored private var isClosed = false
+    /// The folder to show once there is a connection again.
+    @ObservationIgnored private var folderToResume: String?
+    /// Whether the connection has been good for anything. One that is lost
+    /// before it was is not made again by itself, or a server that hangs up
+    /// on everyone would be called over and over.
+    @ObservationIgnored private var connectionHasWorked = false
+    @ObservationIgnored private var lastListed: ContinuousClock.Instant?
+    /// How long the folder shown is left as it was listed while more files
+    /// are on their way into it.
+    @ObservationIgnored var listingInterval = Duration.seconds(2)
+    /// Lists the folder once that time is over, where something was copied
+    /// into it meanwhile.
+    @ObservationIgnored private var laterListing: Task<Void, Never>?
+    /// The names of what was copied into the folder shown since it was
+    /// listed.
+    @ObservationIgnored private var copiedSinceListed: Set<String> = []
+
+    private struct Job {
+        let id: Transfer.ID
+        let work: Work
+        /// Whether it was put back once already, because the connection
+        /// turned out to be gone before anything was copied.
+        var wasPutBack = false
+    }
 
     private enum Work {
-        case upload(local: URL, remoteDirectory: String, isDirectory: Bool)
+        case upload(local: URL, remoteDirectory: String)
         case download(item: SFTPItem, localDirectory: URL)
     }
 
@@ -112,6 +137,7 @@ public final class FileBrowser: Identifiable {
 
     isolated deinit {
         connectTask?.cancel()
+        laterListing?.cancel()
         runner?.cancel()
         hostKeyAnswer?.resume(returning: false)
     }
@@ -186,7 +212,6 @@ public final class FileBrowser: Identifiable {
         let host = computer.host
         let port = port
         connectTask = Task { [weak self, knownHosts] in
-            defer { self?.connectTask = nil }
             do {
                 let client = try await SSHClient.connect(
                     host: host, port: port, username: username, credential: credential,
@@ -202,15 +227,58 @@ public final class FileBrowser: Identifiable {
                 }
                 self.client = client
                 self.sftp = sftp
+                // Done before the folder is read: should the connection be
+                // lost again on that, another one can be made.
+                self.connectTask = nil
+                self.connectionHasWorked = false
                 self.rememberSignInIfAsked()
                 self.phase = .ready
-                await self.load(home)
-            } catch is CancellationError {
-                return
+                let folder = self.folderToResume ?? home
+                self.folderToResume = nil
+                if await !self.load(folder), folder != home {
+                    await self.load(home)
+                }
+                self.runNext()
             } catch {
+                self?.connectTask = nil
+                if error is CancellationError { return }
                 self?.connectionFailed(error)
             }
         }
+    }
+
+    /// Makes a new connection in place of `lost`, if that is what `error`
+    /// says has happened to it, and goes on where the old one stopped: with
+    /// the folder that was shown and the transfers that are waiting.
+    ///
+    /// - Parameter folder: The folder to show, when it is another one that
+    ///   was asked for.
+    /// - Returns: Whether the connection was lost.
+    @discardableResult
+    private func reconnect(
+        inPlaceOf lost: SFTPClient, after error: any Error, toShow folder: String? = nil
+    ) -> Bool {
+        switch error {
+        case SFTPError.connectionClosed, SFTPError.connectionFailed, SSHError.closed: break
+        default: return false
+        }
+        guard !isClosed else { return true }
+        guard sftp === lost else {
+            // Something else came across it first.
+            if sftp == nil, let folder { folderToResume = folder }
+            return true
+        }
+        let client = client
+        self.client = nil
+        sftp = nil
+        Task { await client?.close() }
+        folderToResume = folder ?? (path.isEmpty ? nil : path)
+        if connectionHasWorked {
+            start()
+        } else {
+            phase = .failed(error.localizedDescription)
+        }
+        return true
     }
 
     private func decide(_ challenge: SSHHostKeyChallenge) async -> Bool {
@@ -262,9 +330,12 @@ public final class FileBrowser: Identifiable {
                 phase = .failed(String(localized: "The connection was stopped because the computer's SSH key was not trusted."))
                 return
             case .knownHostsUnreadable:
-                phase = .failed(String(localized: "\(error.localizedDescription) \(RemoteSession.trustedServersAdvice)"))
+                phase = .failed(RemoteSession.sentences(error.localizedDescription, RemoteSession.trustedServersAdvice))
                 return
-            case .connectionFailed(let detail) where detail.localizedCaseInsensitiveContains("refused"):
+            // A refusal is told by the handshake in the user's language, or
+            // by the system as "Connection refused", which is always English.
+            case .connectionFailed(let detail)
+                where detail == SSHError.refusal(port: port) || detail.localizedCaseInsensitiveContains("refused"):
                 phase = .failed(computer.kind.isApple
                     ? String(localized: "The computer refused the connection. Turn on Remote Login in System Settings › General › Sharing on that Mac to browse its files.")
                     : String(localized: "The computer refused the connection. Browsing files needs an SSH server running on it."))
@@ -282,21 +353,50 @@ public final class FileBrowser: Identifiable {
         try? credentials.setPassword(entered.password, for: computer.id, kind: .ssh)
     }
 
+    /// How long the connection is kept after the window is closed, for the
+    /// computer to take the partial files of a copy away.
+    private static let tidyingLimit = Duration.seconds(2)
+
     /// Ends the connection. Transfers still under way are stopped.
-    public func close() {
-        guard !isClosed else { return }
+    ///
+    /// - Returns: What is left to do before the connection goes, when
+    ///   something was being copied: its partial files are to be taken away.
+    ///   That is over soon and happens by itself, unless the app is gone
+    ///   before it is.
+    @discardableResult
+    public func close() -> Task<Void, Never>? {
+        guard !isClosed else { return nil }
         isClosed = true
         answerHostKey(trust: false)
         connectTask?.cancel()
+        laterListing?.cancel()
         runner?.cancel()
         queue.removeAll()
         for index in transfers.indices where transfers[index].isActive {
             transfers[index].state = .cancelled
         }
-        let client = client
+        let (client, sftp, runner) = (client, sftp, runner)
         self.client = nil
-        sftp = nil
-        Task { await client?.close() }
+        self.sftp = nil
+        guard let client else { return nil }
+        guard let sftp, let runner else {
+            Task { await client.close() }
+            return nil
+        }
+        return Task {
+            // It goes after this long in any case, and with it whatever is
+            // waited for here.
+            let limit = Task {
+                try await Task.sleep(for: Self.tidyingLimit)
+                await client.close()
+            }
+            // A copy that is cancelled asks for its partial files to be
+            // removed, and does not wait to hear of it.
+            await runner.value
+            await sftp.finishDiscarding()
+            limit.cancel()
+            await client.close()
+        }
     }
 
     // MARK: - Folders
@@ -323,8 +423,12 @@ public final class FileBrowser: Identifiable {
         } else if item.isSymlink {
             // A link to a folder opens like one.
             Task {
-                if let target = try? await sftp.attributes(of: item.path, followSymlinks: true), target.isDirectory {
-                    await load(item.path)
+                do {
+                    let target = try await sftp.attributes(of: item.path, followSymlinks: true)
+                    if target.isDirectory { await load(item.path) }
+                } catch {
+                    // One that leads nowhere just does not open.
+                    reconnect(inPlaceOf: sftp, after: error)
                 }
             }
         }
@@ -343,8 +447,11 @@ public final class FileBrowser: Identifiable {
         Task { await load(path) }
     }
 
-    private func load(_ newPath: String) async {
-        guard let sftp else { return }
+    /// - Returns: Whether the folder is shown, or will be once there is a
+    ///   connection again.
+    @discardableResult
+    private func load(_ newPath: String) async -> Bool {
+        guard let sftp else { return false }
         isLoading = true
         defer { isLoading = false }
         do {
@@ -353,9 +460,17 @@ public final class FileBrowser: Identifiable {
             path = resolved
             listing = listed.items
             unlistedCount = listed.unusableNameCount
+            connectionHasWorked = true
+            lastListed = .now
+            copiedSinceListed = []
+            laterListing?.cancel()
+            laterListing = nil
             applyListing()
+            return true
         } catch {
-            report(error, doing: LocalizedStringResource("Couldn\u{2019}t open that folder"))
+            if reconnect(inPlaceOf: sftp, after: error, toShow: newPath) { return true }
+            report(error) { String(localized: "Couldn't open that folder: \($0)") }
+            return false
         }
     }
 
@@ -382,9 +497,14 @@ public final class FileBrowser: Identifiable {
         }
     }
 
-    private func report(_ error: any Error, doing what: LocalizedStringResource) {
+    /// Says what could not be done and why.
+    ///
+    /// - Parameter message: The whole sentence, given the reason. What was
+    ///   being done is part of it and not put into it, so that it can be
+    ///   said in another language.
+    private func report(_ error: any Error, message: (String) -> String) {
         if error is CancellationError { return }
-        errorMessage = "\(what): \(error.localizedDescription)"
+        errorMessage = message(error.localizedDescription)
     }
 
     static func join(_ directory: String, _ name: String) -> String {
@@ -408,7 +528,8 @@ public final class FileBrowser: Identifiable {
                 try await sftp.makeDirectory(target)
                 await load(path)
             } catch {
-                report(error, doing: LocalizedStringResource("Couldn\u{2019}t create the folder"))
+                report(error) { String(localized: "Couldn't create the folder: \($0)") }
+                reconnect(inPlaceOf: sftp, after: error)
             }
         }
     }
@@ -426,7 +547,8 @@ public final class FileBrowser: Identifiable {
                 try await sftp.rename(item.path, to: target)
                 await load(path)
             } catch {
-                report(error, doing: LocalizedStringResource("Couldn’t rename “\(item.name)”"))
+                report(error) { String(localized: "Couldn't rename “\(item.name)”: \($0)") }
+                reconnect(inPlaceOf: sftp, after: error)
             }
         }
     }
@@ -440,7 +562,7 @@ public final class FileBrowser: Identifiable {
                     try await Self.remove(item, using: sftp)
                 }
             } catch {
-                report(error, doing: LocalizedStringResource("Couldn\u{2019}t delete everything selected"))
+                report(error) { String(localized: "Couldn't delete everything selected: \($0)") }
             }
             await load(path)
         }
@@ -475,9 +597,10 @@ public final class FileBrowser: Identifiable {
 
     // MARK: - Transfers
 
-    /// Names among `urls` that already exist in the folder shown.
+    /// Names among `urls` that already exist in the folder shown, those that
+    /// were copied there since it was listed included.
     public func conflicts(for urls: [URL]) -> [String] {
-        let existing = Set(listing.map(\.name))
+        let existing = copiedSinceListed.union(listing.map(\.name))
         return urls.map(\.lastPathComponent).filter(existing.contains)
     }
 
@@ -485,10 +608,9 @@ public final class FileBrowser: Identifiable {
     public func upload(_ urls: [URL]) {
         guard sftp != nil else { return }
         for url in urls {
-            let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
             enqueue(
                 Transfer(name: url.lastPathComponent, isUpload: true),
-                .upload(local: url, remoteDirectory: path, isDirectory: isDirectory))
+                .upload(local: url, remoteDirectory: path))
         }
     }
 
@@ -511,13 +633,33 @@ public final class FileBrowser: Identifiable {
         }
     }
 
+    /// The transfers to show where there is not room for all of them: the one
+    /// under way, then those that failed, the ones up next, and what was
+    /// copied last. They stay in the order they were asked for.
+    static func mostTelling(of transfers: [Transfer], limit: Int) -> [Transfer] {
+        guard transfers.count > limit else { return transfers }
+        func rank(_ index: Int) -> (kind: Int, place: Int) {
+            switch transfers[index].state {
+            case .running: (0, index)
+            case .failed: (1, -index)
+            case .waiting: (2, index)
+            case .finished, .cancelled: (3, -index)
+            }
+        }
+        return transfers.indices
+            .sorted { rank($0) < rank($1) }
+            .prefix(limit)
+            .sorted()
+            .map { transfers[$0] }
+    }
+
     public func clearFinishedTransfers() {
         transfers.removeAll { !$0.isActive }
     }
 
     private func enqueue(_ transfer: Transfer, _ work: Work) {
         transfers.append(transfer)
-        queue.append((transfer.id, work))
+        queue.append(Job(id: transfer.id, work: work))
         runNext()
     }
 
@@ -528,9 +670,20 @@ public final class FileBrowser: Identifiable {
 
     private func runNext() {
         guard runner == nil, !queue.isEmpty, let sftp, !isClosed else { return }
-        let (id, work) = queue.removeFirst()
+        let job = queue.removeFirst()
+        let id = job.id
         update(id) { $0.state = .running }
         runner = Task { [weak self] in
+            if !job.wasPutBack, let loss = await sftp.ending, let self, !Task.isCancelled {
+                // The connection went while there was nothing to do on it.
+                // None of this has been copied yet, so it can wait for the
+                // next one.
+                self.queue.insert(Job(id: id, work: job.work, wasPutBack: true), at: 0)
+                self.update(id) { $0.state = .waiting }
+                self.runner = nil
+                self.reconnect(inPlaceOf: sftp, after: loss)
+                return
+            }
             let progress: SFTPProgressHandler = { [weak self] completed, total in
                 Task { @MainActor [weak self] in
                     self?.update(id) {
@@ -541,12 +694,14 @@ public final class FileBrowser: Identifiable {
             }
             var outcome = Transfer.State.finished
             var skipped = 0
+            var failure: (any Error)?
             do {
-                skipped = try await Self.perform(work, using: sftp, progress: progress)
+                skipped = try await Self.perform(job.work, using: sftp, progress: progress)
             } catch is CancellationError {
                 outcome = .cancelled
             } catch {
                 outcome = Task.isCancelled ? .cancelled : .failed(error.localizedDescription)
+                failure = error
             }
             guard let self else { return }
             self.update(id) {
@@ -554,10 +709,44 @@ public final class FileBrowser: Identifiable {
                 $0.skippedCount = skipped
             }
             self.runner = nil
-            if case .upload(_, let directory, _) = work, directory == self.path {
-                await self.load(self.path)
+            if let failure, self.reconnect(inPlaceOf: sftp, after: failure) {
+                // Those still waiting go on once there is a connection.
+                return
+            }
+            if case .upload(let local, let directory) = job.work, directory == self.path {
+                if self.isListingDue {
+                    // In a task of its own: this one is cancelled if the copy
+                    // was, and what was copied before it may still have to be
+                    // shown.
+                    _ = await Task { await self.load(self.path) }.value
+                } else {
+                    if outcome == .finished { self.copiedSinceListed.insert(local.lastPathComponent) }
+                    self.listLater()
+                }
             }
             self.runNext()
+        }
+    }
+
+    /// Whether what was just copied into the folder shown is to be shown now.
+    /// That waits a little while the next copy goes there too: listing the
+    /// folder takes about as long as copying a small file, and longer the
+    /// more there is in it.
+    private var isListingDue: Bool {
+        guard case .upload(_, path)? = queue.first?.work, let lastListed else { return true }
+        return lastListed.duration(to: .now) >= listingInterval
+    }
+
+    /// Lists the folder shown when the time for it has come. The next copy
+    /// may be of a large file, and is not waited for.
+    private func listLater() {
+        guard laterListing == nil, let lastListed else { return }
+        let due = lastListed + listingInterval
+        laterListing = Task { [weak self] in
+            try? await Task.sleep(until: due, clock: .continuous)
+            guard !Task.isCancelled, let self else { return }
+            laterListing = nil
+            await load(path)
         }
     }
 
@@ -567,11 +756,13 @@ public final class FileBrowser: Identifiable {
         _ work: Work, using sftp: SFTPClient, progress: @escaping SFTPProgressHandler
     ) async throws -> Int {
         switch work {
-        case .upload(let local, let remoteDirectory, let isDirectory):
+        case .upload(let local, let remoteDirectory):
             // A file picked or dropped comes with access that has to be
-            // claimed for as long as it is being read.
+            // claimed for as long as it is being read, and before asking
+            // whether it is a folder.
             let scoped = local.startAccessingSecurityScopedResource()
             defer { if scoped { local.stopAccessingSecurityScopedResource() } }
+            let isDirectory = (try? local.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
             let target = join(remoteDirectory, local.lastPathComponent)
             if isDirectory {
                 try await sftp.uploadDirectory(localURL: local, to: target, progress: progress)

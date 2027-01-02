@@ -3,31 +3,40 @@ import Foundation
 /// Fixed-window duplicate detector with O(1) membership and eviction. RTP
 /// sequence numbers wrap, so entries leave the set in arrival order rather
 /// than being retained for the lifetime of the session.
+///
+/// Every packet is looked up here, so what is remembered is a bit for each of
+/// the 65,536 numbers there are and the last ones to arrive, in a ring.
+/// Nothing is hashed, and nothing is made after the first.
 struct BoundedRTPSequenceHistory {
     private let capacity: Int
-    private var order: [UInt16] = []
-    private var head = 0
-    private var members: Set<UInt16> = []
+    private var members = [UInt64](repeating: 0, count: 65_536 / 64)
+    private var recent: [UInt16] = []
+    /// Where in `recent` the oldest is, once it is full.
+    private var oldest = 0
 
     init(capacity: Int = 256) {
         precondition(capacity > 0)
         self.capacity = capacity
-        order.reserveCapacity(capacity * 2)
-        members.reserveCapacity(capacity)
+        recent.reserveCapacity(capacity)
     }
 
     mutating func insert(_ sequence: UInt16) -> Bool {
-        guard members.insert(sequence).inserted else { return false }
-        order.append(sequence)
-        if order.count - head > capacity {
-            members.remove(order[head])
-            head += 1
-        }
-        if head >= capacity, head * 2 >= order.count {
-            order.removeFirst(head)
-            head = 0
+        let (word, bit) = Self.place(of: sequence)
+        guard members[word] & bit == 0 else { return false }
+        members[word] |= bit
+        if recent.count < capacity {
+            recent.append(sequence)
+        } else {
+            let (oldWord, oldBit) = Self.place(of: recent[oldest])
+            members[oldWord] &= ~oldBit
+            recent[oldest] = sequence
+            oldest = oldest + 1 == capacity ? 0 : oldest + 1
         }
         return true
+    }
+
+    private static func place(of sequence: UInt16) -> (word: Int, bit: UInt64) {
+        (Int(sequence >> 6), 1 << UInt64(sequence & 63))
     }
 }
 
@@ -158,8 +167,10 @@ struct AppleMediaRTPReorderBuffer {
         let missingSequences: [UInt16]
     }
 
+    fileprivate typealias Release = (ssrc: UInt32, arrivalOrdinal: UInt64, data: Data)
+
     struct Result {
-        fileprivate var released: [(ssrc: UInt32, arrivalOrdinal: UInt64, data: Data)] = []
+        fileprivate var released: [Release] = []
         fileprivate var preorderedPackets: [Data]?
         var gaps: [Gap] = []
         var retransmissionRequests: [RetransmissionRequest] = []
@@ -167,6 +178,9 @@ struct AppleMediaRTPReorderBuffer {
 
         var packets: [Data] {
             if let preorderedPackets { return preorderedPackets }
+            guard let first = released.first else { return [] }
+            // The packets of one source are in order already.
+            if released.allSatisfy({ $0.ssrc == first.ssrc }) { return released.map(\.data) }
             return packetsOrderedByArrivalSlots()
         }
 
@@ -201,7 +215,212 @@ struct AppleMediaRTPReorderBuffer {
         let ordinal: UInt64
     }
 
+    private struct Limits {
+        let startupHoldNanos: UInt64
+        let maximumGapWaitNanos: UInt64
+        let nackRetryNanos: UInt64
+        let discontinuitySilenceNanos: UInt64
+        let maximumBufferedPacketsPerStream: Int
+    }
+
+    private let limits: Limits
+    /// One for each source there is, of which there are one to eight: found by
+    /// looking through them, and changed where they are. Taken out of a
+    /// dictionary to be changed and put back, a source and all the packets it
+    /// held were copied for every packet that came.
+    private var streams: [StreamState] = []
+    /// How many of them hold packets back, for a hole or until they start.
+    private var waitingStreamCount = 0
+    private var nextOrdinal: UInt64 = 0
+    /// Packets from healthy sibling SSRCs wait here while any compound-video
+    /// SSRC has an RTP hole. Letting one band advance while another waits for
+    /// retransmission makes the DON reorderer skip the missing global picture
+    /// and submit dependent HEVC frames before loss recovery can gate them.
+    private var compoundGapHeldPackets: [Release] = []
+    private var compoundGapSources: Set<UInt32> = []
+    /// Internal diagnostic used by regression tests to ensure loss handling
+    /// scales with sequence holes rather than packets buffered behind them.
+    private(set) var nearestFutureScanCount: UInt64 = 0
+
+    init(
+        startupHoldNanos: UInt64 = 8_000_000,
+        // This wait is entered only after a sequence hole, and holds every
+        // packet behind the hole. A Mac never sends a lost packet again,
+        // whatever is asked of it, so the wait is for a packet that came out
+        // of order and nothing else. It was 300 ms: every packet lost on
+        // Wi-Fi stopped the picture for that long and then let a dozen
+        // pictures through at once, and a loss of one packet in five hundred
+        // made a moving picture look like a slide show. A picture that is
+        // lost is stood in for (see HEVCReferenceTracker), so a hole given up
+        // on early costs a picture and no more.
+        maximumGapWaitNanos: UInt64 = 20_000_000,
+        nackRetryNanos: UInt64 = 25_000_000,
+        discontinuitySilenceNanos: UInt64 = 1_000_000_000,
+        // Leave generous headroom above the native 40 Mbps receive ceiling.
+        // The former 512-packet cap could force a loss before the time deadline
+        // during high-bitrate motion.
+        maximumBufferedPacketsPerStream: Int = 4096
+    ) {
+        limits = Limits(
+            startupHoldNanos: startupHoldNanos,
+            maximumGapWaitNanos: maximumGapWaitNanos,
+            nackRetryNanos: nackRetryNanos,
+            discontinuitySilenceNanos: discontinuitySilenceNanos,
+            maximumBufferedPacketsPerStream: maximumBufferedPacketsPerStream)
+    }
+
+    var queuedPacketCount: Int {
+        streams.reduce(0) { $0 + $1.pending.count }
+    }
+
+    var nextDeadlineNanos: UInt64? {
+        guard waitingStreamCount > 0 else { return nil }
+        var earliest: UInt64?
+        for index in streams.indices {
+            guard let deadline = streams[index].nextDeadlineNanos else { continue }
+            earliest = min(earliest ?? deadline, deadline)
+        }
+        return earliest
+    }
+
+    mutating func insert(
+        packet: Data,
+        ssrc: UInt32,
+        sequence: UInt16,
+        nowNanos: UInt64
+    ) -> Result {
+        let known = streams.firstIndex { $0.ssrc == ssrc }
+        // Nearly every packet there is: the next one of its source, with
+        // nothing held back anywhere. There is nothing to put it in order
+        // with, and it goes on as it came.
+        if let known, waitingStreamCount == 0, compoundGapHeldPackets.isEmpty,
+           streams[known].nextSequence == sequence {
+            nextOrdinal &+= 1
+            streams[known].passThrough(packet, nowNanos: nowNanos)
+            var result = Result()
+            result.preorderedPackets = [packet]
+            return result
+        }
+
+        var result = flushExpiredRaw(nowNanos: nowNanos)
+        nextOrdinal &+= 1
+        let index: Int
+        if let known {
+            index = known
+        } else {
+            index = streams.count
+            streams.append(StreamState(
+                ssrc: ssrc,
+                firstSequence: sequence,
+                startupDeadlineNanos: nowNanos &+ limits.startupHoldNanos,
+                lastAcceptedArrivalNanos: nowNanos))
+        }
+        streams[index].insert(
+            BufferedPacket(data: packet, arrivalNanos: nowNanos, ordinal: nextOrdinal),
+            sequence: sequence,
+            limits: limits,
+            into: &result,
+            scanCount: &nearestFutureScanCount)
+        return settle(result)
+    }
+
+    mutating func flushExpired(nowNanos: UInt64) -> Result {
+        settle(flushExpiredRaw(nowNanos: nowNanos))
+    }
+
+    private mutating func flushExpiredRaw(nowNanos: UInt64) -> Result {
+        var result = Result()
+        guard waitingStreamCount > 0 else { return result }
+        for index in streams.indices where streams[index].isWaiting {
+            if !streams[index].started, nowNanos >= streams[index].startupDeadlineNanos {
+                streams[index].start()
+            }
+            let forceGap = streams[index].gapDeadlineNanos.map { nowNanos >= $0 } ?? false
+            streams[index].drain(
+                limits: limits,
+                nowNanos: nowNanos,
+                forceGap: forceGap,
+                into: &result,
+                scanCount: &nearestFutureScanCount)
+        }
+        return result
+    }
+
+    mutating func reset() {
+        streams.removeAll(keepingCapacity: false)
+        waitingStreamCount = 0
+        compoundGapHeldPackets.removeAll(keepingCapacity: false)
+        compoundGapSources.removeAll(keepingCapacity: false)
+        nextOrdinal = 0
+        nearestFutureScanCount = 0
+    }
+
+    /// Mark a known application/media interruption. Pending pre-suspension
+    /// fragments cannot complete after foregrounding, but retain the expected
+    /// sequence so the first new packet yields a real measured gap.
+    mutating func markMediaInterruption() {
+        for index in streams.indices {
+            streams[index].forgetHeldPackets()
+            streams[index].interruptionPending = true
+        }
+        waitingStreamCount = 0
+    }
+
+    /// What every way of changing a stream but the straight one ends with.
+    private mutating func settle(_ result: Result) -> Result {
+        waitingStreamCount = streams.reduce(0) { $0 + ($1.isWaiting ? 1 : 0) }
+        return finalizeCompoundGapHold(result)
+    }
+
+    /// Keep every band at the same pre-loss decode point while NACK has a
+    /// chance to repair a sequence hole. When repair succeeds, the recovered
+    /// stream is emitted first so its missing DON reaches the decoder before
+    /// sibling pictures accumulated behind it. When loss is confirmed, the
+    /// same ordering makes VideoStreamManager observe and gate the sequence
+    /// jump before any held sibling-band picture can be decoded.
+    private mutating func finalizeCompoundGapHold(_ input: Result) -> Result {
+        // A single band is already drained in sequence. A second gap must
+        // not hold back the packets that closed the first one.
+        guard streams.count > 1 else { return input }
+        let hasPendingGap = streams.contains { $0.gapDeadlineNanos != nil }
+        guard hasPendingGap || !compoundGapHeldPackets.isEmpty else { return input }
+
+        var result = input
+        result.released = []
+        compoundGapHeldPackets.append(contentsOf: input.released)
+        if hasPendingGap {
+            // Remember which bands are waiting. An insert on a healthy band
+            // can also expire a gap, releasing both bands in the same call.
+            compoundGapSources.removeAll(keepingCapacity: true)
+            for stream in streams where stream.gapDeadlineNanos != nil {
+                compoundGapSources.insert(stream.ssrc)
+            }
+            result.preorderedPackets = []
+            return result
+        }
+
+        // Earlier fragments of the repaired band must precede its repair,
+        // even across sequence wraparound. Only siblings wait behind it.
+        var repaired = Result()
+        var siblings = Result()
+        for packet in compoundGapHeldPackets {
+            if compoundGapSources.contains(packet.ssrc) {
+                repaired.released.append(packet)
+            } else {
+                siblings.released.append(packet)
+            }
+        }
+        result.preorderedPackets = repaired.packets + siblings.packets
+        compoundGapHeldPackets.removeAll(keepingCapacity: true)
+        compoundGapSources.removeAll(keepingCapacity: true)
+        return result
+    }
+}
+
+extension AppleMediaRTPReorderBuffer {
+    /// The packets of one source, and where it is in their numbers.
     private struct StreamState {
+        let ssrc: UInt32
         var firstSequence: UInt16
         var startupDeadlineNanos: UInt64
         var lastAcceptedArrivalNanos: UInt64
@@ -219,431 +438,334 @@ struct AppleMediaRTPReorderBuffer {
         /// timestamp does not advance. These fields let confirmed loss report
         /// the observed damaged-frame size instead of inventing a constant.
         var activeFrameTimestamp: UInt32?
+        var activeFrameCountIsConsistent = false
         var activeFrameReceivedPacketCount = 0
         var activeFrameExpectedPacketCount: Int?
         var activeFrameSequenceNumber: UInt16?
-    }
 
-    private let startupHoldNanos: UInt64
-    private let maximumGapWaitNanos: UInt64
-    private let nackRetryNanos: UInt64
-    private let discontinuitySilenceNanos: UInt64
-    private let maximumBufferedPacketsPerStream: Int
-    private var streams: [UInt32: StreamState] = [:]
-    private var nextOrdinal: UInt64 = 0
-    /// Packets from healthy sibling SSRCs wait here while any compound-video
-    /// SSRC has an RTP hole. Letting one band advance while another waits for
-    /// retransmission makes the DON reorderer skip the missing global picture
-    /// and submit dependent HEVC frames before loss recovery can gate them.
-    private var compoundGapHeldPackets: [Data] = []
-    /// Internal diagnostic used by regression tests to ensure loss handling
-    /// scales with sequence holes rather than packets buffered behind them.
-    private(set) var nearestFutureScanCount: UInt64 = 0
-
-    init(
-        startupHoldNanos: UInt64 = 8_000_000,
-        // This wait is entered only after a sequence hole, so it does not add
-        // latency to normal playback. One hundred milliseconds was too short:
-        // a lone delayed/retransmitted fragment was declared lost and poisoned
-        // the long HEVC reference chain. Keep requesting it for a bounded 300
-        // ms before releasing newer packets.
-        maximumGapWaitNanos: UInt64 = 300_000_000,
-        nackRetryNanos: UInt64 = 25_000_000,
-        discontinuitySilenceNanos: UInt64 = 1_000_000_000,
-        // Leave generous headroom above the native 40 Mbps receive ceiling.
-        // The former 512-packet cap could force a loss before the time deadline
-        // during high-bitrate motion.
-        maximumBufferedPacketsPerStream: Int = 4096
-    ) {
-        self.startupHoldNanos = startupHoldNanos
-        self.maximumGapWaitNanos = maximumGapWaitNanos
-        self.nackRetryNanos = nackRetryNanos
-        self.discontinuitySilenceNanos = discontinuitySilenceNanos
-        self.maximumBufferedPacketsPerStream = maximumBufferedPacketsPerStream
-    }
-
-    var queuedPacketCount: Int {
-        streams.values.reduce(0) { $0 + $1.pending.count }
-    }
-
-    var nextDeadlineNanos: UInt64? {
-        streams.values.compactMap { state in
-            guard state.started else { return state.startupDeadlineNanos }
-            return [state.gapDeadlineNanos, state.nextNACKDeadlineNanos]
-                .compactMap { $0 }
-                .min()
-        }.min()
-    }
-
-    mutating func insert(
-        packet: Data,
-        ssrc: UInt32,
-        sequence: UInt16,
-        nowNanos: UInt64
-    ) -> Result {
-        var result = flushExpiredRaw(nowNanos: nowNanos)
-        nextOrdinal &+= 1
-
-        var state = streams[ssrc] ?? StreamState(
-            firstSequence: sequence,
-            startupDeadlineNanos: nowNanos &+ startupHoldNanos,
-            lastAcceptedArrivalNanos: nowNanos)
-
-        if state.pending[sequence] != nil {
-            result.duplicateOrLatePacketCount += 1
-            streams[ssrc] = state
-            return finalizeCompoundGapHold(result)
+        init(
+            ssrc: UInt32,
+            firstSequence: UInt16,
+            startupDeadlineNanos: UInt64,
+            lastAcceptedArrivalNanos: UInt64
+        ) {
+            self.ssrc = ssrc
+            self.firstSequence = firstSequence
+            self.startupDeadlineNanos = startupDeadlineNanos
+            self.lastAcceptedArrivalNanos = lastAcceptedArrivalNanos
         }
 
-        var interruptionGapPacketCount: Int?
-        if state.started, let next = state.nextSequence {
-            let forward = sequence &- next
-            let followedLongSilence = nowNanos &- state.lastAcceptedArrivalNanos
-                >= discontinuitySilenceNanos
-            if forward != 0 && (state.interruptionPending || followedLongSilence) {
-                // After app suspension or a genuine media outage, more than
-                // half of the 16-bit sequence space can pass. That is a known
-                // forward discontinuity, not a permanently "late" packet.
-                // Drop stale buffered fragments and report the exact modulo
-                // distance immediately instead of waiting for impossible NACKs.
-                interruptionGapPacketCount = Int(forward)
-                state.pending.removeAll(keepingCapacity: true)
-                state.nearestFutureSequence = nil
-                state.gapDeadlineNanos = nil
-                state.nextNACKDeadlineNanos = nil
-                state.activeFrameTimestamp = nil
-                state.activeFrameReceivedPacketCount = 0
-                state.activeFrameExpectedPacketCount = nil
-                state.activeFrameSequenceNumber = nil
-            } else if forward >= 0x8000 {
+        var isWaiting: Bool { !pending.isEmpty }
+
+        /// When something is to be done about the packets held back.
+        var nextDeadlineNanos: UInt64? {
+            guard isWaiting else { return nil }
+            guard started else { return startupDeadlineNanos }
+            guard let gapDeadlineNanos else { return nextNACKDeadlineNanos }
+            return min(gapDeadlineNanos, nextNACKDeadlineNanos ?? gapDeadlineNanos)
+        }
+
+        /// The packet expected next, with none held back.
+        mutating func passThrough(_ packet: Data, nowNanos: UInt64) {
+            interruptionPending = false
+            lastAcceptedArrivalNanos = nowNanos
+            nextSequence = nextSequence.map { $0 &+ 1 }
+            noteReleased(packet)
+        }
+
+        mutating func forgetHeldPackets() {
+            pending.removeAll(keepingCapacity: true)
+            nearestFutureSequence = nil
+            gapDeadlineNanos = nil
+            nextNACKDeadlineNanos = nil
+        }
+
+        private mutating func forgetActiveFrame() {
+            activeFrameTimestamp = nil
+            activeFrameReceivedPacketCount = 0
+            activeFrameExpectedPacketCount = nil
+            activeFrameSequenceNumber = nil
+        }
+
+        mutating func insert(
+            _ packet: BufferedPacket,
+            sequence: UInt16,
+            limits: Limits,
+            into result: inout Result,
+            scanCount: inout UInt64
+        ) {
+            let nowNanos = packet.arrivalNanos
+            guard pending[sequence] == nil else {
                 result.duplicateOrLatePacketCount += 1
-                streams[ssrc] = state
-                return finalizeCompoundGapHold(result)
+                return
             }
-        }
 
-        state.interruptionPending = false
-        state.lastAcceptedArrivalNanos = nowNanos
-        state.pending[sequence] = BufferedPacket(
-            data: packet,
-            arrivalNanos: nowNanos,
-            ordinal: nextOrdinal)
-        if state.started, let next = state.nextSequence, sequence != next {
-            let distance = sequence &- next
-            if distance < 0x8000 {
-                if let nearest = state.nearestFutureSequence {
-                    if distance < (nearest &- next) {
-                        state.nearestFutureSequence = sequence
-                    }
-                } else {
-                    state.nearestFutureSequence = sequence
+            var interruptionGapPacketCount: Int?
+            if started, let next = nextSequence {
+                let forward = sequence &- next
+                let followedLongSilence = nowNanos &- lastAcceptedArrivalNanos
+                    >= limits.discontinuitySilenceNanos
+                if forward != 0 && (interruptionPending || followedLongSilence) {
+                    // After app suspension or a genuine media outage, more than
+                    // half of the 16-bit sequence space can pass. That is a known
+                    // forward discontinuity, not a permanently "late" packet.
+                    // Drop stale buffered fragments and report the exact modulo
+                    // distance immediately instead of waiting for impossible NACKs.
+                    interruptionGapPacketCount = Int(forward)
+                    forgetHeldPackets()
+                    forgetActiveFrame()
+                } else if forward >= 0x8000 {
+                    result.duplicateOrLatePacketCount += 1
+                    return
                 }
             }
+
+            interruptionPending = false
+            lastAcceptedArrivalNanos = nowNanos
+            pending[sequence] = packet
+            if started, let next = nextSequence, sequence != next {
+                let distance = sequence &- next
+                if distance < 0x8000 {
+                    if let nearest = nearestFutureSequence {
+                        if distance < (nearest &- next) {
+                            nearestFutureSequence = sequence
+                        }
+                    } else {
+                        nearestFutureSequence = sequence
+                    }
+                }
+            }
+            if let interruptionGapPacketCount {
+                noteGap(
+                    missing: interruptionGapPacketCount, nearestSequence: sequence, into: &result)
+                nextSequence = sequence
+                drain(
+                    limits: limits, nowNanos: nowNanos, forceGap: false,
+                    into: &result, scanCount: &scanCount)
+                return
+            }
+            if pending.count >= limits.maximumBufferedPacketsPerStream {
+                if !started { start() }
+                drain(
+                    limits: limits, nowNanos: nowNanos, forceGap: true,
+                    into: &result, scanCount: &scanCount)
+            } else if started {
+                drain(
+                    limits: limits, nowNanos: nowNanos, forceGap: false,
+                    into: &result, scanCount: &scanCount)
+            }
         }
-        if let missingPacketCount = interruptionGapPacketCount {
+
+        mutating func start() {
+            guard !started, !pending.isEmpty else { return }
+            let reference = firstSequence
+            let earliest = pending.keys.min { lhs, rhs in
+                Self.signedDistance(lhs, from: reference) < Self.signedDistance(rhs, from: reference)
+            }!
+            started = true
+            nextSequence = earliest
+            nearestFutureSequence = nil
+        }
+
+        mutating func drain(
+            limits: Limits,
+            nowNanos: UInt64,
+            forceGap: Bool,
+            into result: inout Result,
+            scanCount: inout UInt64
+        ) {
+            guard started, var next = nextSequence else { return }
+            var shouldForceGap = forceGap
+
+            while true {
+                if let buffered = pending.removeValue(forKey: next) {
+                    if nearestFutureSequence == next {
+                        nearestFutureSequence = nil
+                    }
+                    result.released.append((ssrc, buffered.ordinal, buffered.data))
+                    noteReleased(buffered.data)
+                    next &+= 1
+                    nextSequence = next
+                    gapDeadlineNanos = nil
+                    nextNACKDeadlineNanos = nil
+                    shouldForceGap = false
+                    continue
+                }
+
+                let cachedNearest = nearestFutureSequence.flatMap { candidate -> UInt16? in
+                    let distance = candidate &- next
+                    guard distance != 0, distance < 0x8000,
+                          pending[candidate] != nil else { return nil }
+                    return candidate
+                }
+                let nearest = cachedNearest ?? nearestPendingSequence(
+                    after: next, scanCount: &scanCount)
+                nearestFutureSequence = nearest
+                guard let nearest else {
+                    gapDeadlineNanos = nil
+                    nextNACKDeadlineNanos = nil
+                    break
+                }
+
+                let missing = Int(nearest &- next)
+                if shouldForceGap || pending.count >= limits.maximumBufferedPacketsPerStream {
+                    noteGap(missing: missing, nearestSequence: nearest, into: &result)
+                    next = nearest
+                    nextSequence = nearest
+                    gapDeadlineNanos = nil
+                    nextNACKDeadlineNanos = nil
+                    shouldForceGap = false
+                    continue
+                }
+
+                if gapDeadlineNanos == nil {
+                    let oldestArrival = pending.values.map(\.arrivalNanos).min() ?? nowNanos
+                    gapDeadlineNanos = oldestArrival &+ limits.maximumGapWaitNanos
+                    nextNACKDeadlineNanos = nowNanos
+                }
+                if let nackDeadline = nextNACKDeadlineNanos, nowNanos >= nackDeadline {
+                    // RFC 4585 Generic NACK can describe many holes, but cap one
+                    // request to a bounded window. A pathological jump must not
+                    // allocate tens of thousands of sequence numbers.
+                    let requestCount = min(missing, 256)
+                    let sequences = (0..<requestCount).map { next &+ UInt16($0) }
+                    result.retransmissionRequests.append(.init(
+                        ssrc: ssrc,
+                        missingSequences: sequences))
+                    nextNACKDeadlineNanos = nowNanos &+ limits.nackRetryNanos
+                }
+                break
+            }
+        }
+
+        private func nearestPendingSequence(
+            after sequence: UInt16,
+            scanCount: inout UInt64
+        ) -> UInt16? {
+            guard !pending.isEmpty else { return nil }
+            scanCount &+= 1
+            var nearest: UInt16?
+            for candidate in pending.keys {
+                let distance = candidate &- sequence
+                guard distance != 0, distance < 0x8000 else { continue }
+                if let current = nearest, distance >= current &- sequence { continue }
+                nearest = candidate
+            }
+            return nearest
+        }
+
+        private func noteGap(
+            missing: Int, nearestSequence: UInt16, into result: inout Result
+        ) {
             let frame = estimateDamagedFrame(
-                state: state,
-                nearestSequence: sequence,
-                missingPacketCount: missingPacketCount)
+                nearestSequence: nearestSequence, missingPacketCount: missing)
             result.gaps.append(Gap(
                 ssrc: ssrc,
-                missingPacketCount: missingPacketCount,
+                missingPacketCount: missing,
                 frameRTPTimestamp: frame.timestamp,
                 estimatedFramePacketCount: frame.packetCount,
                 frameSequenceNumber: frame.sequenceNumber))
-            state.nextSequence = sequence
-            drain(
-                &state,
-                ssrc: ssrc,
-                nowNanos: nowNanos,
-                forceGap: false,
-                into: &result)
-            streams[ssrc] = state
-            return finalizeCompoundGapHold(result)
         }
-        if state.pending.count >= maximumBufferedPacketsPerStream {
-            if !state.started { start(&state) }
-            drain(&state, ssrc: ssrc, nowNanos: nowNanos, forceGap: true, into: &result)
-        } else if state.started {
-            drain(&state, ssrc: ssrc, nowNanos: nowNanos, forceGap: false, into: &result)
-        }
-        streams[ssrc] = state
-        return finalizeCompoundGapHold(result)
-    }
 
-    mutating func flushExpired(nowNanos: UInt64) -> Result {
-        finalizeCompoundGapHold(flushExpiredRaw(nowNanos: nowNanos))
-    }
-
-    private mutating func flushExpiredRaw(nowNanos: UInt64) -> Result {
-        var result = Result()
-
-        for ssrc in Array(streams.keys) {
-            guard var state = streams[ssrc] else { continue }
-            if !state.started, nowNanos >= state.startupDeadlineNanos {
-                start(&state)
-            }
-
-            var streamResult = Result()
-            let forceGap = state.gapDeadlineNanos.map { nowNanos >= $0 } ?? false
-            drain(&state, ssrc: ssrc, nowNanos: nowNanos, forceGap: forceGap, into: &streamResult)
-
-            result.merge(streamResult)
-            streams[ssrc] = state
-        }
-        return result
-    }
-
-    mutating func reset() {
-        streams.removeAll(keepingCapacity: false)
-        compoundGapHeldPackets.removeAll(keepingCapacity: false)
-        nextOrdinal = 0
-        nearestFutureScanCount = 0
-    }
-
-    /// Mark a known application/media interruption. Pending pre-suspension
-    /// fragments cannot complete after foregrounding, but retain the expected
-    /// sequence so the first new packet yields a real measured gap.
-    mutating func markMediaInterruption() {
-        for ssrc in Array(streams.keys) {
-            guard var state = streams[ssrc] else { continue }
-            state.pending.removeAll(keepingCapacity: true)
-            state.nearestFutureSequence = nil
-            state.gapDeadlineNanos = nil
-            state.nextNACKDeadlineNanos = nil
-            state.interruptionPending = true
-            streams[ssrc] = state
-        }
-    }
-
-    private func start(_ state: inout StreamState) {
-        guard !state.started, !state.pending.isEmpty else { return }
-        let reference = state.firstSequence
-        let earliest = state.pending.keys.min { lhs, rhs in
-            Self.signedDistance(lhs, from: reference) < Self.signedDistance(rhs, from: reference)
-        }!
-        state.started = true
-        state.nextSequence = earliest
-        state.nearestFutureSequence = nil
-    }
-
-    private mutating func drain(
-        _ state: inout StreamState,
-        ssrc: UInt32,
-        nowNanos: UInt64,
-        forceGap: Bool,
-        into result: inout Result
-    ) {
-        guard state.started, var next = state.nextSequence else { return }
-        var shouldForceGap = forceGap
-
-        while true {
-            if let buffered = state.pending.removeValue(forKey: next) {
-                if state.nearestFutureSequence == next {
-                    state.nearestFutureSequence = nil
+        private mutating func noteReleased(_ packet: Data) {
+            guard let boundary = RTPFrameBoundary(packet) else { return }
+            let changedFrame = activeFrameTimestamp != boundary.timestamp
+                || (activeFrameSequenceNumber != nil
+                    && boundary.sequenceNumber != nil
+                    && activeFrameSequenceNumber != boundary.sequenceNumber)
+            if changedFrame {
+                activeFrameTimestamp = boundary.timestamp
+                activeFrameCountIsConsistent = boundary.expectedPacketCount != nil
+                activeFrameReceivedPacketCount = 0
+                activeFrameExpectedPacketCount = boundary.expectedPacketCount
+                activeFrameSequenceNumber = boundary.sequenceNumber
+            } else {
+                if boundary.expectedPacketCount != activeFrameExpectedPacketCount {
+                    activeFrameCountIsConsistent = false
                 }
-                result.released.append((ssrc, buffered.ordinal, buffered.data))
-                noteReleasedFramePacket(buffered.data, state: &state)
-                next &+= 1
-                state.nextSequence = next
-                state.gapDeadlineNanos = nil
-                state.nextNACKDeadlineNanos = nil
-                shouldForceGap = false
-                continue
+                activeFrameExpectedPacketCount = boundary.expectedPacketCount
+                    ?? activeFrameExpectedPacketCount
+                activeFrameSequenceNumber = boundary.sequenceNumber
+                    ?? activeFrameSequenceNumber
             }
+            activeFrameReceivedPacketCount += 1
+            if boundary.marker {
+                forgetActiveFrame()
+            }
+        }
 
-            let cachedNearest = state.nearestFutureSequence.flatMap { candidate -> UInt16? in
-                let distance = candidate &- next
-                guard distance != 0, distance < 0x8000,
-                      state.pending[candidate] != nil else { return nil }
-                return candidate
+        /// Use Apple's advertised packets-per-frame value when present. Standard
+        /// RTP marker/timestamp accounting remains the fallback for peers that omit
+        /// the version-2 frame extension.
+        private func estimateDamagedFrame(
+            nearestSequence: UInt16,
+            missingPacketCount: Int
+        ) -> (timestamp: UInt32, packetCount: Int, sequenceNumber: UInt16?) {
+            let nearestBoundary = pending[nearestSequence]
+                .flatMap { RTPFrameBoundary($0.data) }
+            // A frame can be complete without a marker. Only move the loss to
+            // its immediate successor when that frame can contain the whole gap.
+            if activeFrameCountIsConsistent,
+               activeFrameReceivedPacketCount == activeFrameExpectedPacketCount,
+               let previous = activeFrameSequenceNumber,
+               let next = nearestBoundary, next.sequenceNumber == previous &+ 1,
+               let count = next.expectedPacketCount, count > missingPacketCount {
+                return (next.timestamp, count, next.sequenceNumber)
             }
-            let nearest = cachedNearest ?? nearestFutureSequence(
-                to: next,
-                in: state.pending)
-            state.nearestFutureSequence = nearest
-            guard let nearest else {
-                state.nearestFutureSequence = nil
-                state.gapDeadlineNanos = nil
-                state.nextNACKDeadlineNanos = nil
-                break
-            }
+            let timestamp = activeFrameTimestamp
+                ?? nearestBoundary?.timestamp
+                ?? 0
+            let exactPacketCount = activeFrameExpectedPacketCount
+                ?? nearestBoundary?.expectedPacketCount
+            let frameSequenceNumber = activeFrameSequenceNumber
+                ?? nearestBoundary?.sequenceNumber
+            var received = activeFrameTimestamp == nil
+                ? 0
+                : activeFrameReceivedPacketCount
+            var sequence = nearestSequence
 
-            let missing = Int(nearest &- next)
-            if shouldForceGap || state.pending.count >= maximumBufferedPacketsPerStream {
-                let frame = estimateDamagedFrame(
-                    state: state,
-                    nearestSequence: nearest,
-                    missingPacketCount: missing)
-                result.gaps.append(Gap(
-                    ssrc: ssrc,
-                    missingPacketCount: missing,
-                    frameRTPTimestamp: frame.timestamp,
-                    estimatedFramePacketCount: frame.packetCount,
-                    frameSequenceNumber: frame.sequenceNumber))
-                next = nearest
-                state.nextSequence = nearest
-                state.gapDeadlineNanos = nil
-                state.nextNACKDeadlineNanos = nil
-                shouldForceGap = false
-                continue
+            while let buffered = pending[sequence],
+                  let boundary = RTPFrameBoundary(buffered.data) {
+                if received > 0, boundary.timestamp != timestamp { break }
+                if let frameSequenceNumber,
+                   let sequenceNumber = boundary.sequenceNumber,
+                   sequenceNumber != frameSequenceNumber { break }
+                received += 1
+                if boundary.marker { break }
+                sequence &+= 1
             }
+            return (
+                timestamp,
+                max(missingPacketCount, exactPacketCount ?? (received + missingPacketCount)),
+                frameSequenceNumber)
+        }
 
-            if state.gapDeadlineNanos == nil {
-                let oldestArrival = state.pending.values.map(\.arrivalNanos).min() ?? nowNanos
-                state.gapDeadlineNanos = oldestArrival &+ maximumGapWaitNanos
-                state.nextNACKDeadlineNanos = nowNanos
-            }
-            if let nackDeadline = state.nextNACKDeadlineNanos,
-               nowNanos >= nackDeadline {
-                // RFC 4585 Generic NACK can describe many holes, but cap one
-                // request to a bounded window. A pathological jump must not
-                // allocate tens of thousands of sequence numbers.
-                let requestCount = min(missing, 256)
-                let sequences = (0..<requestCount).map { next &+ UInt16($0) }
-                result.retransmissionRequests.append(.init(
-                    ssrc: ssrc,
-                    missingSequences: sequences))
-                state.nextNACKDeadlineNanos = nowNanos &+ nackRetryNanos
-            }
-            break
+        private static func signedDistance(_ sequence: UInt16, from reference: UInt16) -> Int {
+            let distance = Int(sequence &- reference)
+            return distance < 0x8000 ? distance : distance - 0x1_0000
         }
     }
 
-    private mutating func nearestFutureSequence(
-        to sequence: UInt16,
-        in pending: [UInt16: BufferedPacket]
-    ) -> UInt16? {
-        nearestFutureScanCount &+= 1
-        return pending.keys
-            .filter {
-                let distance = $0 &- sequence
-                return distance != 0 && distance < 0x8000
-            }
-            .min { ($0 &- sequence) < ($1 &- sequence) }
-    }
-
-    /// Keep every band at the same pre-loss decode point while NACK has a
-    /// chance to repair a sequence hole. When repair succeeds, the recovered
-    /// stream is emitted first so its missing DON reaches the decoder before
-    /// sibling pictures accumulated behind it. When loss is confirmed, the
-    /// same ordering makes VideoStreamManager observe and gate the sequence
-    /// jump before any held sibling-band picture can be decoded.
-    private mutating func finalizeCompoundGapHold(_ input: Result) -> Result {
-        let hasPendingGap = streams.values.contains { $0.gapDeadlineNanos != nil }
-        // Normal media never pays for packet materialization or array copies.
-        // The holding path is cold and exists only for an observed RTP hole.
-        guard hasPendingGap || !compoundGapHeldPackets.isEmpty else { return input }
-
-        var result = input
-        let packets = result.packets
-        result.released.removeAll(keepingCapacity: false)
-        if hasPendingGap {
-            compoundGapHeldPackets.append(contentsOf: packets)
-            result.preorderedPackets = []
-            return result
-        }
-
-        result.preorderedPackets = packets + compoundGapHeldPackets
-        compoundGapHeldPackets.removeAll(keepingCapacity: true)
-        return result
-    }
-
+    /// What loss accounting needs of a packet: standard RTP fields, and the
+    /// frame Apple's extension says it is of. The full RTP parser remains in
+    /// the rendering layer; no HEVC payload bytes are read here.
     private struct RTPFrameBoundary {
         let timestamp: UInt32
         let marker: Bool
         let expectedPacketCount: Int?
         let sequenceNumber: UInt16?
-    }
 
-    /// Read only standard RTP fields. The full RTP parser remains in the
-    /// rendering layer; loss accounting needs no HEVC payload bytes.
-    private func frameBoundary(in packet: Data) -> RTPFrameBoundary? {
-        guard packet.count >= 12 else { return nil }
-        let base = packet.startIndex
-        guard packet[base] >> 6 == 2 else { return nil }
-        let timestamp = UInt32(packet[base + 4]) << 24
-            | UInt32(packet[base + 5]) << 16
-            | UInt32(packet[base + 6]) << 8
-            | UInt32(packet[base + 7])
-        let mediaControl = appleMediaRTPMediaControlInfo(packet)
-        return RTPFrameBoundary(
-            timestamp: timestamp,
-            marker: packet[base + 1] & 0x80 != 0,
-            expectedPacketCount: mediaControl?.totalPacketsPerFrame.map(Int.init),
-            sequenceNumber: mediaControl?.frameSequenceNumber)
-    }
-
-    private func noteReleasedFramePacket(
-        _ packet: Data,
-        state: inout StreamState
-    ) {
-        guard let boundary = frameBoundary(in: packet) else { return }
-        let changedFrame = state.activeFrameTimestamp != boundary.timestamp
-            || (state.activeFrameSequenceNumber != nil
-                && boundary.sequenceNumber != nil
-                && state.activeFrameSequenceNumber != boundary.sequenceNumber)
-        if changedFrame {
-            state.activeFrameTimestamp = boundary.timestamp
-            state.activeFrameReceivedPacketCount = 0
-            state.activeFrameExpectedPacketCount = boundary.expectedPacketCount
-            state.activeFrameSequenceNumber = boundary.sequenceNumber
-        } else {
-            state.activeFrameExpectedPacketCount = boundary.expectedPacketCount
-                ?? state.activeFrameExpectedPacketCount
-            state.activeFrameSequenceNumber = boundary.sequenceNumber
-                ?? state.activeFrameSequenceNumber
-        }
-        state.activeFrameReceivedPacketCount += 1
-        if boundary.marker {
-            state.activeFrameTimestamp = nil
-            state.activeFrameReceivedPacketCount = 0
-            state.activeFrameExpectedPacketCount = nil
-            state.activeFrameSequenceNumber = nil
+        init?(_ packet: Data) {
+            let parsed = packet.withUnsafeBytes { bytes -> (UInt32, Bool, AppleMediaRTPMediaControlInfo?)? in
+                guard bytes.count >= 12, bytes[0] >> 6 == 2 else { return nil }
+                let timestamp = UInt32(bigEndian: bytes.loadUnaligned(fromByteOffset: 4, as: UInt32.self))
+                return (timestamp, bytes[1] & 0x80 != 0, AppleMediaRTPMediaControlInfo(rtpPacket: bytes))
+            }
+            guard let (timestamp, marker, mediaControl) = parsed else { return nil }
+            self.timestamp = timestamp
+            self.marker = marker
+            expectedPacketCount = mediaControl?.totalPacketsPerFrame.map(Int.init)
+            sequenceNumber = mediaControl?.frameSequenceNumber
         }
     }
-
-    /// Use Apple's advertised packets-per-frame value when present. Standard
-    /// RTP marker/timestamp accounting remains the fallback for peers that omit
-    /// the version-2 frame extension.
-    private func estimateDamagedFrame(
-        state: StreamState,
-        nearestSequence: UInt16,
-        missingPacketCount: Int
-    ) -> (timestamp: UInt32, packetCount: Int, sequenceNumber: UInt16?) {
-        let nearestBoundary = state.pending[nearestSequence]
-            .flatMap { frameBoundary(in: $0.data) }
-        let timestamp = state.activeFrameTimestamp
-            ?? nearestBoundary?.timestamp
-            ?? 0
-        let exactPacketCount = state.activeFrameExpectedPacketCount
-            ?? nearestBoundary?.expectedPacketCount
-        let frameSequenceNumber = state.activeFrameSequenceNumber
-            ?? nearestBoundary?.sequenceNumber
-        var received = state.activeFrameTimestamp == nil
-            ? 0
-            : state.activeFrameReceivedPacketCount
-        var sequence = nearestSequence
-
-        while let buffered = state.pending[sequence],
-              let boundary = frameBoundary(in: buffered.data) {
-            if received > 0, boundary.timestamp != timestamp { break }
-            if let frameSequenceNumber,
-               let sequenceNumber = boundary.sequenceNumber,
-               sequenceNumber != frameSequenceNumber { break }
-            received += 1
-            if boundary.marker { break }
-            sequence &+= 1
-        }
-        return (
-            timestamp,
-            max(missingPacketCount, exactPacketCount ?? (received + missingPacketCount)),
-            frameSequenceNumber)
-    }
-
-    private static func signedDistance(_ sequence: UInt16, from reference: UInt16) -> Int {
-        let distance = Int(sequence &- reference)
-        return distance < 0x8000 ? distance : distance - 0x1_0000
-    }
-
 }

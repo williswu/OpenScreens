@@ -7,9 +7,30 @@ import SwiftUI
 /// live session inspector — so a setting looks and reads the same wherever it
 /// is changed.
 struct ConnectionSettingsForm: View {
+    /// Knows whether there is only so much High Performance in a day.
+    @Environment(AppModel.self) private var model: AppModel?
     @Binding var settings: ConnectionSettings
     /// The kind of computer being configured, which decides what is offered.
     var kind: ComputerKind = .mac
+    /// How its screen is shared. Remote Desktop has no modes to choose.
+    var remoteProtocol: ScreenSharingProtocol = .vnc
+    /// Whether it is the computer in the app itself. Of a connection it has
+    /// nothing to choose.
+    var isDemo = false
+    /// The folders of this device it may use. Nil where no computer is being
+    /// configured.
+    var folders: Binding<[SharedFolder]>?
+    /// Those an open session does without, and why.
+    var folderProblems: [SharedFolder.ID: SharedFolderProblem] = [:]
+    #if os(iOS)
+    /// The posture the folding section is editing the settings of.
+    @State private var editedPosture: DevicePosture = .folded
+    #endif
+    /// Windows' scale is being chosen by the percent rather than from the
+    /// list, which a scale on the list would otherwise be shown as.
+    @State private var choosesOwnWindowsScale = false
+    /// Whether the user has said that the app may not hear the microphone.
+    @State private var mayNotRecord = false
 
     private var isHighPerformance: Bool {
         settings.quality == .highPerformance
@@ -17,16 +38,134 @@ struct ConnectionSettingsForm: View {
 
     var body: some View {
         pictureSection
+        if remoteProtocol == .rdp {
+            windowsLookSection
+        }
+        #if os(iOS)
+        if PictureInPicture.isSupported {
+            pictureInPictureSection
+        }
+        #endif
         if kind.isApple {
             soundSection
         }
+        if remoteProtocol == .rdp || isDemo {
+            windowsSoundSection
+        }
+        if remoteProtocol == .rdp, let folders {
+            SharedFoldersSection(folders: folders, problems: folderProblems)
+        }
         controlSection
+        #if os(iOS)
+        // Only a phone whose hinge says how it is held has a use for the
+        // answers, though they are kept with the computer on every device.
+        if DeviceHinge.shared.isReported {
+            foldingSection
+        }
+        #endif
         keyboardSection
         privacySection
-        reliabilitySection
+        if !isDemo {
+            reliabilitySection
+        }
     }
 
+    @ViewBuilder
     private var pictureSection: some View {
+        if isDemo {
+            Section("Picture") {
+                desktopSizeAndScaling
+            }
+        } else if remoteProtocol == .rdp {
+            remoteDesktopPictureSection
+        } else {
+            vncPictureSection
+        }
+    }
+
+    /// What there is to choose about a picture that comes without loss and
+    /// a pointer that comes as its shape.
+    @ViewBuilder
+    private var desktopSizeAndScaling: some View {
+        Picker("Desktop Size", selection: $settings.resolution) {
+            ForEach(ResolutionMode.allCases) { mode in
+                Text(mode.title).tag(mode)
+            }
+        }
+        if settings.resolution == .matchWindow {
+            Toggle(isOn: $settings.moreSpace) {
+                Text("More Space on Small Screens")
+                Text("A wider desktop on a phone. What is on it is smaller.")
+            }
+        }
+        Picker("Scaling", selection: $settings.scaling) {
+            ForEach(ScalingMode.allCases) { mode in
+                Text(mode.title).tag(mode)
+            }
+        }
+    }
+
+    /// Remote Desktop sends the picture without loss and the pointer as its
+    /// shape, so of the picture's settings only the size and the scaling
+    /// are anyone's to choose.
+    private var remoteDesktopPictureSection: some View {
+        Section {
+            desktopSizeAndScaling
+            Picker("Windows Scale", selection: windowsScaleChoice) {
+                ForEach(ConnectionSettings.windowsScales, id: \.self) { percent in
+                    Text(Double(percent) / 100, format: .percent).tag(percent)
+                }
+                Text("Custom").tag(0)
+            }
+            if windowsScaleChoice.wrappedValue == 0 {
+                Stepper(value: $settings.windowsScale, in: ConnectionSettings.windowsScaleRange, step: 5) {
+                    Text(Double(settings.windowsScale) / 100, format: .percent)
+                }
+            }
+            if settings.resolution == .matchWindow {
+                Toggle(isOn: $settings.windowsFullResolution) {
+                    Text("Full Resolution")
+                    Text("Windows gets every pixel of this screen and draws everything larger to match, so text is sharp. It takes more to send.")
+                }
+            }
+        } header: {
+            Text("Picture")
+        } footer: {
+            Text("Remote Desktop sends the picture without losing any of its detail. Fit This Display has Windows make its desktop the size of the window. Windows Scale is how large Windows draws text and apps, as in its own Display settings.")
+        }
+    }
+
+    /// The scale on the list that Windows is to draw at, or 0 for one of
+    /// the person's own choosing.
+    private var windowsScaleChoice: Binding<Int> {
+        Binding {
+            choosesOwnWindowsScale || !ConnectionSettings.windowsScales.contains(settings.windowsScale)
+                ? 0 : settings.windowsScale
+        } set: { choice in
+            choosesOwnWindowsScale = choice == 0
+            if choice != 0 {
+                settings.windowsScale = choice
+            }
+        }
+    }
+
+    /// What of Windows' look a Remote Desktop session keeps. Microsoft's
+    /// own client calls these its experience settings.
+    private var windowsLookSection: some View {
+        Section {
+            Toggle("Desktop Wallpaper", isOn: $settings.windowsLook.wallpaper)
+            Toggle("Window Contents While Dragging", isOn: $settings.windowsLook.windowContentsWhileDragging)
+            Toggle("Animations", isOn: $settings.windowsLook.animations)
+            Toggle("Visual Styles", isOn: $settings.windowsLook.visualStyles)
+            Toggle("Font Smoothing", isOn: $settings.windowsLook.fontSmoothing)
+        } header: {
+            Text("Windows Look")
+        } footer: {
+            Text("Each one turned off is less for Windows to draw and send, which helps on a slow connection. A change reconnects the session.")
+        }
+    }
+
+    private var vncPictureSection: some View {
         Section {
             Picker("Mode", selection: $settings.quality) {
                 ForEach(QualityMode.allCases) { mode in
@@ -48,6 +187,13 @@ struct ConnectionSettingsForm: View {
                     Toggle(isOn: $settings.moreSpace) {
                         Text("More Space on Small Screens")
                         Text("A desktop wide enough for every Mac window, even on a phone. Text is smaller and the picture takes more to send.")
+                    }
+                }
+
+                if isHighPerformance, settings.resolution == .matchWindow, settings.displays == .single {
+                    Toggle(isOn: $settings.prefersHDR) {
+                        Text("HDR")
+                        Text("Request 10-bit HDR video from the Mac. Changing this reconnects the session.")
                     }
                 }
 
@@ -95,7 +241,7 @@ struct ConnectionSettingsForm: View {
             Text("Picture")
         } footer: {
             if kind.isApple {
-                Text(settings.quality.summary)
+                Text(withTheDaysLimit(settings.quality.summary))
             } else {
                 Text("\(settings.quality.summary) Fit This Display works with a server that has a desktop of its own to resize, such as TigerVNC. A server that shares a real screen keeps that screen's size.")
             }
@@ -120,6 +266,30 @@ struct ConnectionSettingsForm: View {
         }
     }
 
+    #if os(iOS)
+    private var pictureInPictureSection: some View {
+        Section {
+            Picker("Picture in Picture", selection: $settings.pictureInPicture) {
+                ForEach(PictureInPictureMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            if settings.pictureInPicture != .off {
+                Picker("Frame Rate", selection: $settings.pictureInPictureFrameRate) {
+                    ForEach(PictureInPictureFrameRate.allCases) { rate in
+                        Text(rate.title).tag(rate)
+                    }
+                }
+            }
+        } header: {
+            Text("Picture in Picture")
+        } footer: {
+            // Every choice at once: the difference between them is the point.
+            Text("Keep the screen in view while you use other apps. On Demand adds a button to a session's controls. Automatically does it whenever you leave the app during a session: more convenient, but it uses more battery.")
+        }
+    }
+    #endif
+
     private var soundSection: some View {
         Section {
             Toggle("Play Sound from the Remote Mac", isOn: $settings.remoteAudio)
@@ -128,18 +298,54 @@ struct ConnectionSettingsForm: View {
         } header: {
             Text("Sound")
         } footer: {
-            Text("Sound needs High Performance mode with the desktop sized to fit. Syncing adds a little delay and is best for watching video.")
+            Text("Sound needs High Performance mode with the desktop sized to fit. The Mac's own speakers are then silent until the session ends, even with its sound off here: to keep the sound on the Mac, choose Remote Display. Syncing adds a little delay and is best for watching video.")
         }
         .disabled(!isHighPerformance || settings.resolution != .matchWindow)
+    }
+
+    private var windowsSoundSection: some View {
+        Section {
+            Picker("Play Sound", selection: $settings.windowsSound) {
+                ForEach(WindowsSound.allCases) { place in
+                    // The demo is on this device, and has no other.
+                    if !isDemo || place != .remoteComputer {
+                        Text(place.title).tag(place)
+                    }
+                }
+            }
+            Toggle(isOn: $settings.windowsMicrophone) {
+                Text("Use This Device's Microphone")
+                Text("Programs on the computer hear it while they record, as in a call, and at no other time.")
+            }
+            if settings.windowsMicrophone, mayNotRecord {
+                Button("Allow the Microphone in Settings…") { MicrophoneSettings.open() }
+            }
+        } header: {
+            Text("Sound")
+        } footer: {
+            if !isDemo {
+                Text("A change reconnects the session.")
+            }
+        }
+        .onChange(of: settings.windowsMicrophone, initial: true) { old, isOn in
+            guard isOn else { return }
+            mayNotRecord = SessionAudio.mayNotRecord
+            // Asked here, where it is clear what for, and not in the middle
+            // of the first call.
+            guard !old else { return }
+            Task { mayNotRecord = await !SessionAudio.askToRecord() }
+        }
     }
 
     private var controlSection: some View {
         Section {
             Toggle("Observe Only", isOn: $settings.observeOnly)
 
-            Picker("Pointer", selection: $settings.cursor) {
-                ForEach(CursorMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
+            if !isDemo {
+                Picker("Pointer", selection: $settings.cursor) {
+                    ForEach(CursorMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
                 }
             }
 
@@ -147,6 +353,17 @@ struct ConnectionSettingsForm: View {
             Picker("Touch Controls", selection: $settings.touchInput) {
                 ForEach(TouchInputMode.allCases) { mode in
                     Text(mode.title).tag(mode)
+                }
+            }
+            if kind.isApple && remoteProtocol == .vnc {
+                Toggle(isOn: $settings.usesNativeTouch) {
+                    Text("Use native touch when available")
+                    Text("Requires macOS 27.3 or later and a single display.")
+                }
+            }
+            Picker("Three-Finger Swipes", selection: $settings.threeFingerSwipes) {
+                ForEach(ThreeFingerSwipeAction.allCases) { action in
+                    Text(action.title).tag(action)
                 }
             }
             LabeledContent("Pointer Speed") {
@@ -164,15 +381,100 @@ struct ConnectionSettingsForm: View {
         }
     }
 
+    #if os(iOS)
+    /// What to change for each way a folding phone is held.
+    ///
+    /// Every choice here has a "leave as set" answer, because a posture that
+    /// said something about everything would undo whatever the person above
+    /// had chosen the moment the device changed hands.
+    private var foldingSection: some View {
+        Section {
+            Picker("When the Phone Is", selection: $editedPosture) {
+                ForEach(DevicePosture.allCases) { posture in
+                    Text(posture.title).tag(posture)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            Picker("Touch Controls", selection: postureTouchInput) {
+                Text("Leave as Set").tag(TouchInputMode?.none)
+                ForEach(TouchInputMode.allCases) { mode in
+                    Text(mode.title).tag(TouchInputMode?.some(mode))
+                }
+            }
+
+            Picker("Desktop Size", selection: postureMoreSpace) {
+                Text("Leave as Set").tag(Bool?.none)
+                Text("Fit This Display").tag(Bool?.some(false))
+                Text("More Space").tag(Bool?.some(true))
+            }
+
+            Picker("Trackpad Deck", selection: postureDeck) {
+                Text("Leave as Set").tag(Bool?.none)
+                Text("Out").tag(Bool?.some(true))
+                Text("Put Away").tag(Bool?.some(false))
+            }
+
+            // Not the answers above for every posture: a set of answers for
+            // each of them that suits most people.
+            Button("Use the Suggested Answers") {
+                settings.postures = .foldableDefaults
+            }
+        } header: {
+            Text("Folding")
+        } footer: {
+            Text("What changes when the phone is held this way; anything left as set stays as it is above. The suggested answers are Touch and a desktop that fits the screen folded, the deck out half open, and Trackpad with more space open.")
+        }
+    }
+
+    private var postureTouchInput: Binding<TouchInputMode?> {
+        postureChoice({ $0.touchInput }, set: { $0.touchInput = $1 })
+    }
+
+    private var postureMoreSpace: Binding<Bool?> {
+        postureChoice({ $0.moreSpace }, set: { $0.moreSpace = $1 })
+    }
+
+    private var postureDeck: Binding<Bool?> {
+        postureChoice({ $0.showsDeck }, set: { $0.showsDeck = $1 })
+    }
+
+    /// One choice of one posture's, read and written through the binding the
+    /// form edits.
+    private func postureChoice<Value>(
+        _ get: @escaping (PosturePresets.Preset) -> Value?,
+        set: @escaping (inout PosturePresets.Preset, Value?) -> Void
+    ) -> Binding<Value?> {
+        Binding {
+            get(settings.postures[self.editedPosture])
+        } set: { value in
+            var preset = settings.postures[self.editedPosture]
+            set(&preset, value)
+            settings.postures[self.editedPosture] = preset
+        }
+    }
+    #endif
+
     private var keyboardSection: some View {
         Section {
             Picker("Typing", selection: keyboardInput) {
-                ForEach(KeyboardInputMode.choices(for: kind)) { mode in
-                    Text(mode.title(for: kind)).tag(mode)
+                ForEach(KeyboardInputMode.choices(for: kind, over: remoteProtocol)) { mode in
+                    Text(mode.title(for: kind, over: remoteProtocol)).tag(mode)
                 }
             }
 
             Toggle("Send System Shortcuts", isOn: $settings.captureSystemShortcuts)
+            #if os(macOS)
+            if settings.captureSystemShortcuts {
+                Toggle("Include ⌘Tab and ⌘Space", isOn: $settings.captureSystemHotKeys)
+            }
+            #else
+            Picker("Use ⌥ as ⌘", selection: $settings.commandStandIn) {
+                ForEach(CommandStandIn.allCases) { key in
+                    Text(key.title).tag(key)
+                }
+            }
+            #endif
 
             if !kind.isApple {
                 Toggle("Use ⌘ as Control", isOn: $settings.swapCommandAndControl)
@@ -180,7 +482,8 @@ struct ConnectionSettingsForm: View {
         } header: {
             Text("Keyboard")
         } footer: {
-            Text(String(localized: "\(keyboardInput.wrappedValue.explanation(for: kind)) \(shortcutsFooter)"))
+            Text(RemoteSession.sentences(
+                keyboardInput.wrappedValue.explanation(for: kind, over: remoteProtocol), shortcutsFooter))
         }
     }
 
@@ -188,7 +491,7 @@ struct ConnectionSettingsForm: View {
     /// has: a setting carried over from another kind falls back to Automatic.
     private var keyboardInput: Binding<KeyboardInputMode> {
         Binding {
-            KeyboardInputMode.choices(for: kind).contains(settings.keyboardInput)
+            KeyboardInputMode.choices(for: kind, over: remoteProtocol).contains(settings.keyboardInput)
                 ? settings.keyboardInput
                 : .automatic
         } set: {
@@ -197,9 +500,35 @@ struct ConnectionSettingsForm: View {
     }
 
     private var shortcutsFooter: String {
-        kind.isApple
-            ? "With system shortcuts on, combinations such as ⌘Q and ⌘W act on the remote Mac while the pointer is over its screen."
-            : "With ⌘ as Control, familiar shortcuts such as ⌘C and ⌘V work as Ctrl+C and Ctrl+V on the remote computer."
+        guard kind.isApple else {
+            return withHotKeys(String(localized: "With ⌘ as Control, familiar shortcuts such as ⌘C and ⌘V work as Ctrl+C and Ctrl+V on the remote computer."))
+        }
+        #if os(macOS)
+        return withHotKeys(String(localized: "With system shortcuts on, combinations such as ⌘Q and ⌘W act on the remote Mac while the pointer is over its screen."))
+        #else
+        return withHotKeys(String(localized: "With system shortcuts on, combinations such as ⌘F and ⌘N go to the remote Mac, and not to the menus of this app."))
+        #endif
+    }
+
+    /// Says where High Performance is chosen that there is only so much of it
+    /// in a day, if there is. Whoever chooses it is to know before it runs
+    /// out.
+    private func withTheDaysLimit(_ footer: String) -> String {
+        guard isHighPerformance, model?.highPerformance.isLimited == true else { return footer }
+        let minutes = Int(HighPerformanceAllowance.Rule.perDay / 60)
+        return RemoteSession.sentences(
+            footer, String(localized: "Without OpenScreens Pro it runs for \(minutes) minutes a day."))
+    }
+
+    /// Adds what becomes of the shortcuts this device keeps for itself. A Mac
+    /// can be asked for them; an iPad gives them to no app, whatever it asks.
+    private func withHotKeys(_ footer: String) -> String {
+        #if os(macOS)
+        guard settings.captureSystemShortcuts, settings.captureSystemHotKeys else { return footer }
+        return RemoteSession.sentences(footer, String(localized: "⌘Tab, ⌘Space, Mission Control and the other shortcuts this Mac keeps for itself go to the remote computer too while the pointer is over its screen; move the pointer off it to use them here."))
+        #else
+        return RemoteSession.sentences(footer, String(localized: "This device keeps ⌘Tab, ⌘Space, ⌘Q and ⌘H for itself. With ⌥ as ⌘, press ⌥ in place of ⌘ to send them to the remote computer."))
+        #endif
     }
 
     private var privacySection: some View {
@@ -209,6 +538,7 @@ struct ConnectionSettingsForm: View {
                 Toggle("Turn On Curtain Mode When Connecting", isOn: $settings.curtainOnConnect)
                 if settings.curtainOnConnect {
                     TextField("Message on the Locked Screen", text: $settings.curtainMessage, prompt: Text("Optional"))
+                        .named("Message on the Locked Screen")
                 }
                 Toggle("Lock the Mac When Disconnecting", isOn: $settings.lockOnDisconnect)
                 Toggle("Offer to Type the Password at the Login Window", isOn: $settings.offerPasswordAtLoginWindow)
@@ -217,7 +547,7 @@ struct ConnectionSettingsForm: View {
             Text("Clipboard & Privacy")
         } footer: {
             if kind.isApple {
-                Text("Curtain Mode hides the remote Mac's own display behind a lock screen while you work.")
+                Text("Curtain Mode hides the remote Mac's own display behind a lock screen while you work. It needs Remote Management turned on in that Mac's Sharing settings: Screen Sharing alone does not offer it.")
             }
         }
     }
@@ -246,6 +576,19 @@ struct ConnectionSettingsForm: View {
                 Text("Prefer High Performance Over WAN & Cellular keeps virtual-display full screen active over Tailscale and 5G instead of downgrading below 20 Mbps. Auto-Match Mac Resolution Over SSH uses displayplacer on the remote Mac in Standard mode and restores the original resolution on disconnect.")
             }
         }
+    }
+}
+
+/// Where the user says which apps may hear the microphone.
+enum MicrophoneSettings {
+    static func open() {
+        #if os(macOS)
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") else { return }
+        NSWorkspace.shared.open(url)
+        #else
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+        #endif
     }
 }
 

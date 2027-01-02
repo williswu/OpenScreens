@@ -35,6 +35,46 @@ struct SessionChromeLayoutTests {
         #expect(layout.controls == .floating)
     }
 
+    @Test func anIslandOverlaysTheInnerDesktopWithoutMovingItsCorners() {
+        let size = CGSize(width: 951, height: 669)
+        for posture in [DevicePosture.open, .halfOpen] {
+            var innerDisplay = InnerDisplayLayout()
+            for safe in [insets(0, 0, 34, 84), insets(0, 0, 34, 0), insets(62, 0, 34, 0),
+                         insets(0, 84, 34, 0), insets(0, 0, 34, 0)] {
+                let layout = SessionChromeLayout(
+                    size: size, safeArea: safe, cornerTop: max(16, safe.top))
+                let resolved = innerDisplay.resolve(layout: layout, size: size, posture: posture)
+                #expect(resolved.pictureInsets == insets(16, 0, 0, 0))
+                #expect(resolved.safeArea == safe)
+            }
+        }
+    }
+
+    @Test func aLargerCornerRegionAloneDoesNotSqueezeTheDesktop() {
+        var innerDisplay = InnerDisplayLayout()
+        let size = CGSize(width: 951, height: 669)
+        let normal = SessionChromeLayout(size: size, safeArea: insets(0, 0, 34, 0), cornerTop: 16)
+        // The charging indicator on an open Duo changes only the corner region.
+        for top: CGFloat in [16, 104 + 1.0 / 3, 119 + 2.0 / 3, 16] {
+            let layout = SessionChromeLayout(size: size, safeArea: insets(0, 0, 34, 0), cornerTop: top)
+            #expect(innerDisplay.resolve(layout: layout, size: size, posture: .open) == normal)
+        }
+    }
+
+    @Test func aFoldOrRotationDoesNotReuseThePreviousCornerClearance() {
+        var innerDisplay = InnerDisplayLayout()
+        let wide = CGSize(width: 951, height: 669)
+        let tall = CGSize(width: 669, height: 951)
+        let inner = SessionChromeLayout(size: wide, safeArea: .zero, cornerTop: 16)
+        let island = SessionChromeLayout(size: tall, safeArea: insets(62, 0, 34, 0), cornerTop: 62)
+        #expect(innerDisplay.resolve(layout: inner, size: wide, posture: .open) == inner)
+        #expect(innerDisplay.resolve(layout: island, size: tall, posture: .open).pictureInsets == .zero)
+        for posture in [DevicePosture.folded, nil] {
+            #expect(innerDisplay.resolve(layout: inner, size: wide, posture: .open) == inner)
+            #expect(innerDisplay.resolve(layout: island, size: tall, posture: posture) == island)
+        }
+    }
+
     @Test func thePictureStartsBelowWhatTheScreensCornersCutInto() {
         // An iPhone Duo's inner display: nothing in the way at the top, but
         // corners that would take the Apple menu and the clock.
@@ -96,11 +136,109 @@ struct SessionChromeLayoutTests {
 
     // MARK: The controls
 
+    @Test func cameraMarginCanHoldGlassButNotButtons() {
+        let top = CGRect(x: 12, y: 0, width: 60, height: 82)
+        let bottom = CGRect(x: 12, y: 384, width: 60, height: 82)
+        let padding = SessionChromeLayout.toolbarEndPadding
+        let upper = SessionChromeLayout.cameraExclusion(top, top: 0, bottom: 12)
+        let lower = SessionChromeLayout.cameraExclusion(bottom, top: 4, bottom: 0)
+        #expect(upper.maxY + padding == top.maxY)
+        #expect(lower.minY == bottom.minY + 4)
+        #expect(lower.minY - padding <= bottom.minY)
+        #expect(SessionChromeLayout.cameraExclusion(top, top: 0, bottom: 0) == top)
+        for count in 7...9 {
+            let row = SessionChromeLayout.toolbarRowHeight(height: 384, count: count)
+            #expect(abs(row * CGFloat(count) + 2 * padding - 384) < 0.001)
+        }
+        #expect(SessionChromeLayout.toolbarRowHeight(height: 300, count: 9) == 38)
+    }
+
+    /// Nine with the one for Picture in Picture, which the Simulator never
+    /// has. The one that ends the session is the last of them, and on most
+    /// iPhones it was past the end of the bar.
+    @Test func everyButtonOfTheToolbarIsInViewOnAnyIPhone() {
+        let needed = 9 * SessionChromeLayout.closestToolbarButton + 2 * SessionChromeLayout.toolbarEndPadding
+        // Upright, over the picture and ten points from each of its sides.
+        for width in [375.0, 390, 393, 402, 420, 430, 440] {
+            #expect(needed <= width - 20, "\(width) points wide")
+        }
+        // On its side, in the strip where the sensors would be. Phones with
+        // a narrower screen have none, and the whole width for the toolbar.
+        for height in [393.0, 402, 420, 430, 440] {
+            let strip = CGRect(x: 0, y: 0, width: 62, height: height)
+            let toolbar = SessionChromeLayout.toolbarFrame(in: strip, avoiding: [])
+            #expect(needed <= toolbar.height, "\(height) points high")
+        }
+    }
+
+    @Test func foldedLandscapeCornerClearanceFollowsTheCameraEnd() {
+        let size = CGSize(width: 678, height: 466)
+        let safe = insets(0, 0, 34, 84)
+        let bottom = CGRect(x: 606, y: 376, width: 60, height: 90)
+        let top = CGRect(x: 12, y: 0, width: 60, height: 90)
+        let down = SessionChromeLayout(size: size, safeArea: safe, cornerTop: 2,
+                                       cornerBottom: 34, coverOcclusions: [bottom])
+        #expect(down.pictureInsets == insets(0, 0, 17.5, 84))
+        #expect(down.controls == SessionChromeLayout(size: size, safeArea: safe).controls)
+        let up = SessionChromeLayout(size: size, safeArea: insets(0, 84, 34, 0), cornerTop: 17.5,
+                                     coverOcclusions: [top])
+        #expect(up.pictureInsets == insets(17.5, 84, 0, 0))
+        #expect(down.pictureInsets.bottom == up.pictureInsets.top)
+        let measured = SessionChromeLayout(size: size, safeArea: insets(0, 0, 0, 84),
+                                           cornerTop: 0, cornerBottom: 18, coverOcclusions: [bottom])
+        #expect(measured.pictureInsets == insets(0, 0, 18, 84))
+        let housing = SessionChromeLayout(size: size, safeArea: insets(62, 0, 34, 84),
+                                          cornerTop: 62, coverOcclusions: [bottom])
+        #expect(housing.pictureInsets == insets(62, 0, 0, 84))
+    }
+
+    @Test func cameraMovesTheToolbarInBothFoldedLandscapeOrientations() {
+        let left = CGRect(x: 0, y: 0, width: 84, height: 466)
+        let right = CGRect(x: 594, y: 0, width: 84, height: 466)
+        let top = CGRect(x: 12, y: 0, width: 60, height: 90)
+        let bottom = CGRect(x: 606, y: 376, width: 60, height: 90)
+        #expect(SessionChromeLayout.toolbarFrame(in: left, avoiding: [top])
+            == CGRect(x: 0, y: 90, width: 84, height: 368))
+        #expect(SessionChromeLayout.toolbarFrame(in: right, avoiding: [bottom])
+            == CGRect(x: 594, y: 8, width: 84, height: 368))
+        #expect(SessionChromeLayout.toolbarFrame(in: left, avoiding: [bottom]) == left.insetBy(dx: 0, dy: 22))
+        #expect(SessionChromeLayout.toolbarFrame(in: right, avoiding: []) == right.insetBy(dx: 0, dy: 22))
+    }
+
+    @Test func toolbarUsesTheLongestClearSpanBetweenOverlappingRegions() {
+        let strip = CGRect(x: 0, y: 0, width: 84, height: 466)
+        let frames = [CGRect(x: 0, y: 310, width: 60, height: 60),
+                      CGRect(x: 20, y: 70, width: 40, height: 40),
+                      CGRect(x: 20, y: 30, width: 40, height: 60)]
+        #expect(SessionChromeLayout.toolbarFrame(in: strip, avoiding: frames)
+            == CGRect(x: 0, y: 110, width: 84, height: 200))
+        #expect(SessionChromeLayout.toolbarFrame(in: strip, avoiding: [strip]).isEmpty)
+    }
+
     @Test func theControlsStandInAStripThePictureCannotUse() {
         // An iPhone Duo's cover display keeps a strip clear down its right.
         let layout = SessionChromeLayout(size: CGSize(width: 466, height: 678), safeArea: insets(0, 0, 34, 84))
         #expect(layout.controls == .strip(CGRect(x: 382, y: 0, width: 84, height: 678)))
         #expect(layout.pictureInsets == insets(0, 0, 0, 84))
+    }
+
+    @Test func uprightCoverUsesTheTopEdgeWhenControlsAreBesideTheDesktop() {
+        let size = CGSize(width: 466, height: 678)
+        let safe = insets(0, 0, 34, 84)
+        let layout = SessionChromeLayout(
+            size: size, safeArea: safe, cornerTop: 17.5, isUprightCover: true)
+        #expect(layout.pictureInsets == insets(0, 0, 0, 84))
+        #expect(layout.controls == .strip(CGRect(x: 382, y: 0, width: 84, height: 678)))
+        #expect(layout.safeArea == safe)
+
+        let floating = SessionChromeLayout(
+            size: size, safeArea: insets(0, 0, 34, 0), cornerTop: 17.5, isUprightCover: true)
+        #expect(floating.controls == .floating)
+        #expect(floating.pictureInsets.top == 17.5)
+
+        let housing = SessionChromeLayout(
+            size: size, safeArea: insets(62, 0, 34, 84), cornerTop: 62, isUprightCover: true)
+        #expect(housing.pictureInsets.top == 62)
     }
 
     @Test func aStripOnTheLeftIsFoundToo() {
@@ -192,6 +330,20 @@ struct HingePostureTests {
         #expect(HingePosture.isLaptopLike(isPartiallyOpen: true, angle: 0))
         #expect(HingePosture.isLaptopLike(isPartiallyOpen: true, angle: .nan))
         #expect(HingePosture.isLaptopLike(isPartiallyOpen: true, angle: -1))
+    }
+
+    /// An iPhone Duo's inner screen is 669 by 951 points held upright, and
+    /// its fold then runs across it: half open, that is a laptop. On its
+    /// side, 951 by 669, the fold runs down the middle, and half open it is
+    /// a book. These used to be the other way round.
+    @Test func aDuoUprightIsALaptopAndOnItsSideABook() {
+        let upright = CGSize(width: 669, height: 951)
+        let onItsSide = CGSize(width: 951, height: 669)
+        #expect(HingePosture.isLaptop(isHalfOpen: true, size: upright))
+        #expect(!HingePosture.isLaptop(isHalfOpen: true, size: onItsSide))
+        // Open flat, or shut on its cover screen, it is neither.
+        #expect(!HingePosture.isLaptop(isHalfOpen: false, size: upright))
+        #expect(!HingePosture.isLaptop(isHalfOpen: false, size: CGSize(width: 466, height: 678)))
     }
 }
 

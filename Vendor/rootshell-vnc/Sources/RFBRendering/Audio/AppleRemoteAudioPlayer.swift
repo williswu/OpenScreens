@@ -3,6 +3,7 @@ import AVFoundation
 import CoreMedia
 import Foundation
 import RFBProtocol
+import Synchronization
 
 #if os(iOS)
 import AVFAudio
@@ -87,6 +88,9 @@ public final class AppleRemoteAudioPlayer: @unchecked Sendable {
     private var underrunCount: UInt64 = 0
     private var isRunning = false
     private var hasActivatedAudioSession = false
+    /// Set while the host has nothing that should be sounding. See
+    /// ``setSuspended(_:)``.
+    private var isSuspended = false
 
     /// Backoff for audio-session activation.
     ///
@@ -95,8 +99,9 @@ public final class AppleRemoteAudioPlayer: @unchecked Sendable {
     /// without a backoff every subsequent packet retried it: one capture
     /// logged 1375 activation failures, in bursts at roughly 100 Hz.
     /// Activation also legitimately fails for as long as the app is
-    /// backgrounded (the host declares no `audio` background mode), which is
-    /// exactly when the retries are both loudest and most pointless.
+    /// backgrounded in a host that declares no `audio` background mode,
+    /// which is exactly when the retries are both loudest and most
+    /// pointless. A host that declares one suspends the player instead.
     private var nextAudioSessionAttemptNanos: UInt64 = 0
     private var audioSessionFailureCount: UInt64 = 0
     private static let audioSessionRetryFloorNanos: UInt64 = 250_000_000
@@ -193,6 +198,25 @@ public final class AppleRemoteAudioPlayer: @unchecked Sendable {
         }
     }
 
+    /// While suspended, nothing is played and the iOS audio session is let
+    /// go of: what arrives is dropped, and playback starts afresh with what
+    /// arrives once the suspension is lifted.
+    ///
+    /// For a host with nothing that should be sounding for a while, such as
+    /// an app put away by someone who did not ask for it to go on. An app
+    /// with a background mode for audio is not suspended while it plays, so
+    /// without this it would play on, and run on, for as long as the remote
+    /// computer sends sound.
+    public func setSuspended(_ suspended: Bool) {
+        queue.async { [weak self] in
+            guard let self, isSuspended != suspended else { return }
+            isSuspended = suspended
+            guard suspended else { return }
+            resetPlaybackState(flushRenderer: true)
+            deactivateAudioSessionIfNeeded()
+        }
+    }
+
     /// Test-only synchronous snapshot of playback health.
     struct DiagnosticsSnapshot {
         let underrunCount: UInt64
@@ -233,6 +257,7 @@ public final class AppleRemoteAudioPlayer: @unchecked Sendable {
     }
 
     private func processRTPPacket(_ data: Data) {
+        guard !isSuspended else { return }
         do {
             let packet = try AppleRemoteAudioRTPDepacketizer.parse(data)
             if !hasLoggedFirstPacket {
@@ -714,6 +739,11 @@ public final class AppleRemoteAudioPlayer: @unchecked Sendable {
         audioSessionFailureCount = 0
 
         guard hasActivatedAudioSession else { return }
+        hasActivatedAudioSession = false
+        if let release = Self.hostRelease.withLock({ $0 }) {
+            release()
+            return
+        }
         #if os(iOS)
         do {
             try AVAudioSession.sharedInstance().setActive(
@@ -723,6 +753,18 @@ public final class AppleRemoteAudioPlayer: @unchecked Sendable {
             log.warning("Could not deactivate the audio output session: \(error.localizedDescription)")
         }
         #endif
-        hasActivatedAudioSession = false
+    }
+
+    /// How the host lets go of the audio session, if it does that itself.
+    private static let hostRelease = Mutex<(@Sendable () -> Void)?>(nil)
+
+    /// Has the host let go of the audio session in place of the player, which
+    /// knows of no one else in the app who needs it.
+    ///
+    /// - Parameter release: Called on the player's queue each time a player
+    ///   that had the session active is done with it. Nil leaves it to the
+    ///   player again.
+    public static func setAudioSessionRelease(_ release: (@Sendable () -> Void)?) {
+        hostRelease.withLock { $0 = release }
     }
 }

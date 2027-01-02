@@ -85,6 +85,11 @@ public actor TCPConnection: RFBConnection {
     private let dialRetryBackoffNanos: UInt64
     private let connectTimeoutSeconds: Int
     private let keepalive: KeepaliveSettings
+    /// The most that is taken from the socket at once. Each time costs a trip
+    /// between this and the network's thread, and with the 8 KB that come
+    /// unasked a picture of a 4K screen that is not compressed took four
+    /// thousand of them.
+    private let maximumReceiveLength: Int
 
     /// TCP keepalive tuning.
     ///
@@ -133,7 +138,8 @@ public actor TCPConnection: RFBConnection {
         maxDialAttempts: Int,
         dialRetryBackoffNanos: UInt64,
         connectTimeoutSeconds: Int,
-        keepalive: KeepaliveSettings = KeepaliveSettings()
+        keepalive: KeepaliveSettings = KeepaliveSettings(),
+        maximumReceiveLength: Int = 256 * 1024
     ) {
         self.host = host
         self.port = port
@@ -141,6 +147,7 @@ public actor TCPConnection: RFBConnection {
         self.dialRetryBackoffNanos = dialRetryBackoffNanos
         self.connectTimeoutSeconds = max(1, connectTimeoutSeconds)
         self.keepalive = keepalive
+        self.maximumReceiveLength = maximumReceiveLength
     }
 
     public func connect() async throws {
@@ -205,6 +212,7 @@ public actor TCPConnection: RFBConnection {
             // backpressure. Read only when the parser needs another chunk so
             // a paused renderer also stops draining the kernel socket.
             .channelOption(ChannelOptions.autoRead, value: false)
+            .channelOption(NIOTSChannelOptions.maximumReceiveLength, value: maximumReceiveLength)
             .channelOption(NIOTSChannelOptions.allowLocalEndpointReuse, value: true)
             .configureNWParameters { parameters in
                 parameters.serviceClass = .responsiveData
@@ -216,38 +224,59 @@ public actor TCPConnection: RFBConnection {
             }
 
         log.info("Connecting to \(host):\(port)")
+        let connectedChannel: any Channel
         do {
-            let connectedChannel = try await bootstrap
+            connectedChannel = try await bootstrap
                 .connect(host: host, port: Int(port))
                 .get()
-            channel = connectedChannel
-            inboundHandler = handler
-            inboundQueue = handler.queue
-            connected = true
-            // Both of these populate the caches above as a side effect, which
-            // is the point: the teardown summary runs after the channel is
-            // dead and needs a value captured while it was not.
-            let pathDescription = await pathCharacteristics()
-                .map { String(describing: $0.interface) } ?? "unknown"
-            let peerDescription = await remoteEndpointHost() ?? "unknown"
-            log.info(
-                "Connected to \(host):\(port) "
-                    + "(keepalive idle=\(keepalive.idleSeconds)s "
-                    + "interval=\(keepalive.intervalSeconds)s "
-                    + "count=\(keepalive.probeCount), "
-                    + "dead-peer verdict after ~\(keepalive.deadPeerDetectionSeconds)s of silence)")
-            // Peer and interface on the record at connect time. Which of the
-            // server's addresses Happy Eyeballs picked for a Bonjour name is
-            // otherwise only inferable from the media path's own log line.
-            log.info("Selected peer \(peerDescription) over \(pathDescription)")
         } catch {
-            let protocolError = refusal.wasRefused
-                ? Self.refusedError
-                : VNCProtocolError.ioError(
-                    "Connection failed: \(error.localizedDescription)")
+            let protocolError = Self.dialError(error, refused: refusal.wasRefused)
             handler.finish(throwing: protocolError)
             throw protocolError
         }
+        guard !isClosing else {
+            // Closed while the dial was under way, when there was nothing
+            // here yet to close. Nobody else knows of this channel.
+            try? await connectedChannel.close().get()
+            handler.finish()
+            throw VNCProtocolError.connectionClosed
+        }
+        channel = connectedChannel
+        inboundHandler = handler
+        inboundQueue = handler.queue
+        connected = true
+        // Both of these populate the caches above as a side effect, which
+        // is the point: the teardown summary runs after the channel is
+        // dead and needs a value captured while it was not.
+        let pathDescription = await pathCharacteristics()
+            .map { String(describing: $0.interface) } ?? "unknown"
+        let peerDescription = await remoteEndpointHost() ?? "unknown"
+        log.info(
+            "Connected to \(host):\(port) "
+                + "(keepalive idle=\(keepalive.idleSeconds)s "
+                + "interval=\(keepalive.intervalSeconds)s "
+                + "count=\(keepalive.probeCount), "
+                + "dead-peer verdict after ~\(keepalive.deadPeerDetectionSeconds)s of silence)")
+        // Peer and interface on the record at connect time. Which of the
+        // server's addresses Happy Eyeballs picked for a Bonjour name is
+        // otherwise only inferable from the media path's own log line.
+        log.info("Selected peer \(peerDescription) over \(pathDescription)")
+    }
+
+    /// What a dial that failed is reported as.
+    ///
+    /// A computer that did not answer in time is a timeout, said as one, so
+    /// that it can be told apart from other failures without reading the
+    /// words of an error, which are not the same in every language. It used
+    /// to be passed on as "Connection failed: The operation couldn't be
+    /// completed. (NIOCore.ChannelError error 0.)", and that was what people
+    /// were shown.
+    static func dialError(_ error: any Error, refused: Bool) -> VNCProtocolError {
+        if refused { return refusedError }
+        if case ChannelError.connectTimeout = error { return .timeout }
+        if let error = error as? NWError, case .posix(.ETIMEDOUT) = error { return .timeout }
+        if let error = error as? POSIXError, error.code == .ETIMEDOUT { return .timeout }
+        return .ioError("Connection failed: \(error.localizedDescription)")
     }
 
     public func read(exactly count: Int) async throws -> Data {
@@ -437,6 +466,14 @@ public actor TCPConnection: RFBConnection {
     public func startTLS(configuration: RFBTLSConfiguration) async throws {
         guard let channel, let inboundHandler else {
             throw VNCProtocolError.connectionClosed
+        }
+        // The client speaks first in TLS, so a server has nothing to send
+        // yet. Bytes that are here already were sent in the open, by the
+        // server or by anyone on the way, and would be read as if they had
+        // come through the encryption.
+        guard bufferedByteCount == 0, inboundHandler.queue.isEmpty else {
+            throw VNCProtocolError.protocolViolation(
+                "The server sent data before the encryption it announced")
         }
 
         var tlsConfiguration = TLSConfiguration.makeClientConfiguration()
@@ -708,6 +745,12 @@ private final class InboundByteQueue: @unchecked Sendable {
             buffered.append(data)
             lock.unlock()
         }
+    }
+
+    var isEmpty: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return buffered.isEmpty
     }
 
     func next(onReadNeeded: @escaping @Sendable () -> Void) async throws -> Data {

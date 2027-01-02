@@ -189,8 +189,8 @@ struct FileFetchTarget: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 18)
         .frame(width: Self.size.width, height: Self.size.height)
-        .glassEffect(
-            .regular.tint(Color.accentColor.opacity(isTargeted ? 0.95 : 0.7)), in: .capsule)
+        .glassSurface(
+            in: Capsule(), tint: Color.accentColor.opacity(isTargeted ? 0.95 : 0.7))
         .shadow(color: .black.opacity(0.3), radius: 10, y: 3)
         .scaleEffect(isTargeted ? 1.05 : 1)
         .animation(.snappy(duration: 0.15), value: isTargeted)
@@ -202,15 +202,17 @@ struct FileFetchTarget: View {
 
     static var deviceName: String {
         #if os(macOS)
-        "This Mac"
+        String(localized: "This Mac")
         #else
-        UIDevice.current.userInterfaceIdiom == .pad ? "This iPad" : "This iPhone"
+        UIDevice.current.userInterfaceIdiom == .pad
+            ? String(localized: "This iPad")
+            : String(localized: "This iPhone")
         #endif
     }
 
     static func summary(of names: [String]) -> String {
         switch names.count {
-        case 0: "Files"
+        case 0: String(localized: "Files")
         case 1: names[0]
         default: String(localized: "\(names[0]) and \(names.count - 1) more")
         }
@@ -300,7 +302,9 @@ private struct FileTransferRow: View {
         #endif
     }
 
-    private func iconButton(_ label: String, systemName: String, action: @escaping () -> Void) -> some View {
+    private func iconButton(
+        _ label: LocalizedStringKey, systemName: String, action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
                 .symbolRenderingMode(.hierarchical)
@@ -340,12 +344,14 @@ private struct FileTransferRow: View {
         case .dragging:
             return ""
         case .preparing:
-            return transfer.direction == .upload ? "Waiting for the Mac…" : "Starting…"
+            return transfer.direction == .upload
+                ? String(localized: "Waiting for the Mac…")
+                : String(localized: "Starting…")
         case .transferring:
             let done = ByteCountFormatter.string(fromByteCount: transfer.completedBytes, countStyle: .file)
             guard transfer.totalBytes > 0 else { return done }
             let total = ByteCountFormatter.string(fromByteCount: transfer.totalBytes, countStyle: .file)
-            return String(localized: "\(done) of \(total)")
+            return String(localized: "\(done) of \(total)", comment: "How much of a file has been copied: “12 MB of 30 MB”.")
         case .completed:
             switch transfer.direction {
             case .upload:
@@ -355,7 +361,7 @@ private struct FileTransferRow: View {
                 return String(localized: "Copied to the Mac")
             case .download:
                 #if os(macOS)
-                return kept.isEmpty ? "Copied" : "In your Downloads folder"
+                return kept.isEmpty ? String(localized: "Copied") : String(localized: "In your Downloads folder")
                 #else
                 return String(localized: "Ready to save")
                 #endif

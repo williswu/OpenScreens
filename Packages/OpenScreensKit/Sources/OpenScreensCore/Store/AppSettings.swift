@@ -19,12 +19,28 @@ public final class AppSettings {
         didSet { defaults.set(libraryLayout.rawValue, forKey: Key.libraryLayout) }
     }
 
+    public var libraryCardSize: LibraryCardSize {
+        didSet { defaults.set(libraryCardSize.rawValue, forKey: Key.libraryCardSize) }
+    }
+
+    public var groupsLibraryByTag: Bool {
+        didSet { defaults.set(groupsLibraryByTag, forKey: Key.groupsLibraryByTag) }
+    }
+
     public var librarySort: LibrarySort {
         didSet { defaults.set(librarySort.rawValue, forKey: Key.librarySort) }
     }
 
     public var showsNearbyComputers: Bool {
         didSet { defaults.set(showsNearbyComputers, forKey: Key.showsNearby) }
+    }
+
+    /// Whether the person has gone to look for computers nearby. Looking
+    /// has the system ask them about their local network, and it is asked
+    /// when they go looking rather than at the app's first launch. It asks
+    /// once, so resetting the settings leaves this as it is.
+    public var hasLookedNearby: Bool {
+        didSet { defaults.set(hasLookedNearby, forKey: Key.hasLookedNearby) }
     }
 
     /// Keep a picture of each computer's screen from its last session to show
@@ -37,6 +53,19 @@ public final class AppSettings {
 
     public var showsStatisticsOverlay: Bool {
         didSet { defaults.set(showsStatisticsOverlay, forKey: Key.showsStatistics) }
+    }
+
+    /// Keep a session window's title and toolbar on screen in full screen.
+    /// Off, they slide away with the menu bar and come back when the pointer
+    /// goes to the top of the screen, so the remote screen has all of it.
+    public var alwaysShowsToolbarInFullScreen: Bool {
+        didSet { defaults.set(alwaysShowsToolbarInFullScreen, forKey: Key.alwaysShowsToolbarInFullScreen) }
+    }
+
+    /// Open each new session as a tab in an existing session window on the Mac
+    /// rather than in a window of its own.
+    public var opensSessionsInTabs: Bool {
+        didSet { defaults.set(opensSessionsInTabs, forKey: Key.opensSessionsInTabs) }
     }
 
     /// Keep this device awake while a session is open.
@@ -105,12 +134,101 @@ public final class AppSettings {
         didSet { defaults.set(hidesOfflineTailscaleDevices, forKey: Key.hidesOfflineTailscale) }
     }
 
+    // MARK: Local MCP server
+
+    /// Expose the library over a local MCP server on 127.0.0.1. Off by default.
+    public var mcpServerEnabled: Bool {
+        didSet { defaults.set(mcpServerEnabled, forKey: Key.mcpServerEnabled) }
+    }
+
+    /// TCP port for the local MCP server (1024...65535).
+    public var mcpServerPort: Int {
+        didSet {
+            let clamped = Self.clampedMCPPort(mcpServerPort)
+            if mcpServerPort != clamped {
+                mcpServerPort = clamped
+                return
+            }
+            defaults.set(mcpServerPort, forKey: Key.mcpServerPort)
+        }
+    }
+
+    public static let defaultMCPServerPort = 27182
+
+    public static func clampedMCPPort(_ port: Int) -> Int {
+        min(max(port, 1024), 65535)
+    }
+
     // MARK: Releases
 
     /// The version whose release notes were last shown. Not a preference:
     /// resetting the settings leaves it, so that old news is not news again.
     public var lastSeenVersion: String? {
         didSet { defaults.set(lastSeenVersion, forKey: Key.lastSeenVersion) }
+    }
+
+    /// Where the app's asking for a star stands. Not a preference either:
+    /// resetting the settings leaves it, so that a question that was
+    /// answered is not asked again.
+    public var supportPrompt: SupportPrompt {
+        didSet { writeCodable(supportPrompt, Key.supportPrompt) }
+    }
+
+    /// The same for the App Store's own question, which is what the iPhone
+    /// and iPad app has asked instead.
+    public var ratingPrompt: RatingPrompt {
+        didSet { writeCodable(ratingPrompt, Key.ratingPrompt) }
+    }
+
+    // MARK: OpenScreens Pro
+
+    /// What was used today of High Performance, where there is only so much
+    /// of it in a day. Not a preference either: resetting the settings
+    /// leaves it, and gives none back.
+    public var highPerformanceAllowance: HighPerformanceAllowance {
+        didSet { writeCodable(highPerformanceAllowance, Key.highPerformanceAllowance) }
+    }
+
+    /// How often the page that sells OpenScreens Pro was seen, and when.
+    /// Resetting the settings leaves it, so that nobody is asked anew.
+    public var proPrompt: ProPrompt {
+        didSet { writeCodable(proPrompt, Key.proPrompt) }
+    }
+
+    /// Whether the App Store said that the person has OpenScreens Pro, when
+    /// it was last asked. This goes for the moment it takes to ask again
+    /// after the app was opened, and resetting the settings leaves it.
+    public var hadProWhenLastAsked: Bool {
+        didSet { defaults.set(hadProWhenLastAsked, forKey: Key.hadPro) }
+    }
+
+    /// Until when that goes, for somebody who subscribes. Nil for whoever has
+    /// bought it for good. Resetting the settings leaves it.
+    public var proIsPaidUntil: Date? {
+        didSet { defaults.set(proIsPaidUntil, forKey: Key.proIsPaidUntil) }
+    }
+
+    /// When the person asked somebody else to agree to the purchase, as in a
+    /// family, until there is an answer. Resetting the settings leaves it.
+    public var askedForProApproval: Date? {
+        didSet { defaults.set(askedForProApproval, forKey: Key.askedForProApproval) }
+    }
+
+    /// The computers that went on in Standard by themselves when they were
+    /// last asked for High Performance, such as a Mac with an Intel
+    /// processor. A day's limit is no limit for them. This one goes with a
+    /// reset: it is about the person's computers, and is found out again.
+    public var computersWithoutHighPerformance: Set<UUID> {
+        didSet { writeCodable(computersWithoutHighPerformance, Key.computersWithoutHighPerformance) }
+    }
+
+    /// The Macs somebody else was using when the person last chose between
+    /// that one's screen and a session of their own, and chose their own.
+    /// Standard shows the screen of whoever is at the Mac, and on a day with
+    /// nothing but Standard left that is said before it does. Goes with a
+    /// reset, as the one above does.
+    public var computersWithOwnSession: Set<UUID> {
+        didSet { writeCodable(computersWithOwnSession, Key.computersWithOwnSession) }
     }
 
     // MARK: Storage
@@ -121,10 +239,15 @@ public final class AppSettings {
         self.defaults = defaults
         defaultConnection = Self.readCodable(defaults, Key.defaultConnection) ?? ConnectionSettings()
         libraryLayout = LibraryLayout(rawValue: defaults.string(forKey: Key.libraryLayout) ?? "") ?? .grid
+        libraryCardSize = LibraryCardSize(rawValue: defaults.string(forKey: Key.libraryCardSize) ?? "") ?? .regular
+        groupsLibraryByTag = defaults.bool(forKey: Key.groupsLibraryByTag)
         librarySort = LibrarySort(rawValue: defaults.string(forKey: Key.librarySort) ?? "") ?? .manual
         showsNearbyComputers = defaults.object(forKey: Key.showsNearby) as? Bool ?? true
+        hasLookedNearby = defaults.bool(forKey: Key.hasLookedNearby)
         savesSessionPreviews = defaults.object(forKey: Key.savesPreviews) as? Bool ?? true
         showsStatisticsOverlay = defaults.bool(forKey: Key.showsStatistics)
+        alwaysShowsToolbarInFullScreen = defaults.bool(forKey: Key.alwaysShowsToolbarInFullScreen)
+        opensSessionsInTabs = defaults.bool(forKey: Key.opensSessionsInTabs)
         keepsDisplayAwake = defaults.object(forKey: Key.keepsAwake) as? Bool ?? true
         confirmsDisconnect = defaults.bool(forKey: Key.confirmsDisconnect)
         hapticFeedback = defaults.object(forKey: Key.haptics) as? Bool ?? true
@@ -139,7 +262,19 @@ public final class AppSettings {
         tailscaleEnabled = defaults.object(forKey: Key.tailscaleEnabled) as? Bool ?? true
         tailnet = defaults.string(forKey: Key.tailnet) ?? "-"
         hidesOfflineTailscaleDevices = defaults.bool(forKey: Key.hidesOfflineTailscale)
+        mcpServerEnabled = defaults.bool(forKey: Key.mcpServerEnabled)
+        let storedMCPPort = defaults.object(forKey: Key.mcpServerPort) as? Int
+        mcpServerPort = storedMCPPort.map(Self.clampedMCPPort) ?? Self.defaultMCPServerPort
         lastSeenVersion = defaults.string(forKey: Key.lastSeenVersion)
+        supportPrompt = Self.readCodable(defaults, Key.supportPrompt) ?? SupportPrompt()
+        ratingPrompt = Self.readCodable(defaults, Key.ratingPrompt) ?? RatingPrompt()
+        highPerformanceAllowance = Self.readCodable(defaults, Key.highPerformanceAllowance) ?? HighPerformanceAllowance()
+        proPrompt = Self.readCodable(defaults, Key.proPrompt) ?? ProPrompt()
+        hadProWhenLastAsked = defaults.bool(forKey: Key.hadPro)
+        proIsPaidUntil = defaults.object(forKey: Key.proIsPaidUntil) as? Date
+        askedForProApproval = defaults.object(forKey: Key.askedForProApproval) as? Date
+        computersWithoutHighPerformance = Self.readCodable(defaults, Key.computersWithoutHighPerformance) ?? []
+        computersWithOwnSession = Self.readCodable(defaults, Key.computersWithOwnSession) ?? []
     }
 
     /// Restores every preference to its default value.
@@ -150,10 +285,14 @@ public final class AppSettings {
         let fresh = AppSettings(defaults: defaults)
         defaultConnection = fresh.defaultConnection
         libraryLayout = fresh.libraryLayout
+        libraryCardSize = fresh.libraryCardSize
+        groupsLibraryByTag = fresh.groupsLibraryByTag
         librarySort = fresh.librarySort
         showsNearbyComputers = fresh.showsNearbyComputers
         savesSessionPreviews = fresh.savesSessionPreviews
         showsStatisticsOverlay = fresh.showsStatisticsOverlay
+        alwaysShowsToolbarInFullScreen = fresh.alwaysShowsToolbarInFullScreen
+        opensSessionsInTabs = fresh.opensSessionsInTabs
         keepsDisplayAwake = fresh.keepsDisplayAwake
         confirmsDisconnect = fresh.confirmsDisconnect
         hapticFeedback = fresh.hapticFeedback
@@ -167,6 +306,10 @@ public final class AppSettings {
         tailscaleEnabled = fresh.tailscaleEnabled
         tailnet = fresh.tailnet
         hidesOfflineTailscaleDevices = fresh.hidesOfflineTailscaleDevices
+        mcpServerEnabled = fresh.mcpServerEnabled
+        mcpServerPort = fresh.mcpServerPort
+        computersWithoutHighPerformance = fresh.computersWithoutHighPerformance
+        computersWithOwnSession = fresh.computersWithOwnSession
     }
 
     private func writeCodable<Value: Encodable>(_ value: Value, _ key: String) {
@@ -180,10 +323,16 @@ public final class AppSettings {
     private enum Key {
         static let defaultConnection = "defaultConnection"
         static let libraryLayout = "libraryLayout"
+        static let libraryCardSize = "libraryCardSize"
+        static let groupsLibraryByTag = "groupsLibraryByTag"
         static let librarySort = "librarySort"
         static let showsNearby = "showsNearbyComputers"
+        /// Left out of `all`: see ``AppSettings/hasLookedNearby``.
+        static let hasLookedNearby = "hasLookedNearby"
         static let savesPreviews = "savesSessionPreviews"
         static let showsStatistics = "showsStatisticsOverlay"
+        static let alwaysShowsToolbarInFullScreen = "alwaysShowsToolbarInFullScreen"
+        static let opensSessionsInTabs = "opensSessionsInTabs"
         static let keepsAwake = "keepsDisplayAwake"
         static let confirmsDisconnect = "confirmsDisconnect"
         static let haptics = "hapticFeedback"
@@ -197,14 +346,33 @@ public final class AppSettings {
         static let tailscaleEnabled = "tailscaleEnabled"
         static let tailnet = "tailnet"
         static let hidesOfflineTailscale = "hidesOfflineTailscaleDevices"
+        static let mcpServerEnabled = "mcpServerEnabled"
+        static let mcpServerPort = "mcpServerPort"
         /// Left out of `all`: see ``AppSettings/lastSeenVersion``.
         static let lastSeenVersion = "lastSeenVersion"
+        /// Left out of `all`: see ``AppSettings/supportPrompt``.
+        static let supportPrompt = "supportPrompt"
+        /// Left out of `all`: see ``AppSettings/ratingPrompt``.
+        static let ratingPrompt = "ratingPrompt"
+        /// Left out of `all`: see ``AppSettings/highPerformanceAllowance``.
+        static let highPerformanceAllowance = "highPerformanceAllowance"
+        /// Left out of `all`: see ``AppSettings/proPrompt``.
+        static let proPrompt = "proPrompt"
+        /// Left out of `all`: see ``AppSettings/hadProWhenLastAsked``.
+        static let hadPro = "hadProWhenLastAsked"
+        /// Left out of `all`: see ``AppSettings/proIsPaidUntil``.
+        static let proIsPaidUntil = "proIsPaidUntil"
+        /// Left out of `all`: see ``AppSettings/askedForProApproval``.
+        static let askedForProApproval = "askedForProApproval"
+        static let computersWithoutHighPerformance = "computersWithoutHighPerformance"
+        static let computersWithOwnSession = "computersWithOwnSession"
 
         static let all = [
-            defaultConnection, libraryLayout, librarySort, showsNearby, savesPreviews,
-            showsStatistics, keepsAwake, confirmsDisconnect, haptics, toolbarItems,
+            defaultConnection, libraryLayout, libraryCardSize, groupsLibraryByTag, librarySort, showsNearby, savesPreviews,
+            showsStatistics, alwaysShowsToolbarInFullScreen, opensSessionsInTabs, keepsAwake, confirmsDisconnect, haptics, toolbarItems,
             customShortcuts, requiresAuthentication, syncsWithICloud, tailscaleEnabled,
-            tailnet, hidesOfflineTailscale, menuBarItem, controlsEdge, keepsControlsVisible,
+            tailnet, hidesOfflineTailscale, mcpServerEnabled, mcpServerPort, menuBarItem, controlsEdge, keepsControlsVisible,
+            computersWithoutHighPerformance, computersWithOwnSession,
         ]
     }
 }
@@ -222,10 +390,10 @@ public enum LibraryLayout: String, CaseIterable, Identifiable, Sendable {
 
     public var id: Self { self }
 
-    public var title: LocalizedStringResource {
+    public var title: String {
         switch self {
-        case .grid: LocalizedStringResource("Grid")
-        case .list: LocalizedStringResource("List")
+        case .grid: String(localized: "Grid")
+        case .list: String(localized: "List")
         }
     }
 
@@ -237,20 +405,38 @@ public enum LibraryLayout: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum LibraryCardSize: String, CaseIterable, Identifiable, Sendable {
+    case regular
+    case compact
+
+    public var id: Self { self }
+
+    public var title: String {
+        switch self {
+        case .regular: String(localized: "Regular")
+        case .compact: String(localized: "Compact")
+        }
+    }
+}
+
 public enum LibrarySort: String, CaseIterable, Identifiable, Sendable {
     case manual
     case name
     case lastConnected
+    case address
+    case remoteProtocol = "protocol"
     case kind
 
     public var id: Self { self }
 
-    public var title: LocalizedStringResource {
+    public var title: String {
         switch self {
-        case .manual: LocalizedStringResource("Manual")
-        case .name: LocalizedStringResource("Name")
-        case .lastConnected: LocalizedStringResource("Last Connected")
-        case .kind: LocalizedStringResource("Kind")
+        case .manual: String(localized: "Manual")
+        case .name: String(localized: "Name")
+        case .lastConnected: String(localized: "Last Connected")
+        case .address: String(localized: "Address")
+        case .remoteProtocol: String(localized: "Protocol")
+        case .kind: String(localized: "Kind")
         }
     }
 
@@ -267,14 +453,71 @@ public enum LibrarySort: String, CaseIterable, Identifiable, Sendable {
             computers.sorted {
                 ($0.lastConnectedAt ?? .distantPast) > ($1.lastConnectedAt ?? .distantPast)
             }
+        case .address:
+            computers.sorted {
+                let cmp = $0.displayAddress.localizedStandardCompare($1.displayAddress)
+                if cmp != .orderedSame { return cmp == .orderedAscending }
+                return $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+            }
+        case .remoteProtocol:
+            computers.sorted {
+                if $0.remoteProtocol != $1.remoteProtocol {
+                    return $0.remoteProtocol.title.localizedStandardCompare($1.remoteProtocol.title) == .orderedAscending
+                }
+                return $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+            }
         case .kind:
             computers.sorted {
                 if $0.kind != $1.kind {
-                    return $0.kind.title.key < $1.kind.title.key
+                    return $0.kind.title < $1.kind.title
                 }
                 return $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
             }
         }
+    }
+}
+
+/// One collapsible tag section when the library grid is grouped by tag.
+public struct LibraryTagSection: Identifiable, Equatable, Sendable {
+    public let id: String
+    /// The tag name, or `nil` for the trailing Untagged section.
+    public let tag: String?
+    public let computers: [Computer]
+
+    public var title: String {
+        tag.map { "#\($0)" } ?? String(localized: "Untagged")
+    }
+
+    /// Groups already-sorted computers by tag. Computers with multiple tags
+    /// appear under each of their tags; those without tags appear last under
+    /// Untagged.
+    public static func group(_ computers: [Computer]) -> [LibraryTagSection] {
+        var byKey: [String: (name: String, computers: [Computer])] = [:]
+        var untagged: [Computer] = []
+        for computer in computers {
+            let clean = computer.tags
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            if clean.isEmpty {
+                untagged.append(computer)
+                continue
+            }
+            var seenForComputer: Set<String> = []
+            for tag in clean {
+                let key = tag.lowercased()
+                guard seenForComputer.insert(key).inserted else { continue }
+                // Added to in place: taken out and put back, the list would
+                // be copied for every computer in it.
+                byKey[key, default: (name: tag, computers: [])].computers.append(computer)
+            }
+        }
+        var sections = byKey.values
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map { LibraryTagSection(id: "tag:\($0.name.lowercased())", tag: $0.name, computers: $0.computers) }
+        if !untagged.isEmpty {
+            sections.append(LibraryTagSection(id: "untagged", tag: nil, computers: untagged))
+        }
+        return sections
     }
 }
 
@@ -304,24 +547,24 @@ public enum ToolbarItemKind: String, CaseIterable, Identifiable, Codable, Sendab
         .displays, .curtain, .screenshot, .files,
     ]
 
-    public var title: LocalizedStringResource {
+    public var title: String {
         switch self {
-        case .keyboard: LocalizedStringResource("Keyboard")
-        case .modifiers: LocalizedStringResource("Modifier Keys")
-        case .shortcuts: LocalizedStringResource("Shortcuts")
-        case .inputMode: LocalizedStringResource("Pointer Mode")
-        case .clipboard: LocalizedStringResource("Clipboard")
-        case .displays: LocalizedStringResource("Displays")
-        case .scaling: LocalizedStringResource("Scaling")
-        case .quality: LocalizedStringResource("Quality")
-        case .curtain: LocalizedStringResource("Curtain Mode")
-        case .audio: LocalizedStringResource("Sound")
-        case .screenshot: LocalizedStringResource("Screenshot")
-        case .files: LocalizedStringResource("File Transfer")
-        case .typePassword: LocalizedStringResource("Type Password")
-        case .dictation: LocalizedStringResource("Dictation")
-        case .statistics: LocalizedStringResource("Statistics")
-        case .fullScreen: LocalizedStringResource("Full Screen")
+        case .keyboard: String(localized: "Keyboard")
+        case .modifiers: String(localized: "Modifier Keys")
+        case .shortcuts: String(localized: "Shortcuts")
+        case .inputMode: String(localized: "Pointer Mode")
+        case .clipboard: String(localized: "Clipboard")
+        case .displays: String(localized: "Displays")
+        case .scaling: String(localized: "Scaling")
+        case .quality: String(localized: "Quality")
+        case .curtain: String(localized: "Curtain Mode")
+        case .audio: String(localized: "Sound")
+        case .screenshot: String(localized: "Screenshot")
+        case .files: String(localized: "File Transfer")
+        case .typePassword: String(localized: "Type Password")
+        case .dictation: String(localized: "Dictation")
+        case .statistics: String(localized: "Statistics")
+        case .fullScreen: String(localized: "Full Screen")
         }
     }
 

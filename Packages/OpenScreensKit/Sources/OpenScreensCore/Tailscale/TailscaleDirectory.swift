@@ -198,6 +198,11 @@ public final class TailscaleDirectory {
         }
     }
 
+    /// Whether it refreshes now and then, as of ``startAutoRefresh(every:)``.
+    var refreshesByItself: Bool {
+        autoRefresh != nil
+    }
+
     /// Ends automatic refreshing. ``devices`` and ``state`` stay as they are,
     /// and a refresh that is under way is left to finish.
     public func stop() {
@@ -255,7 +260,7 @@ public final class TailscaleDirectory {
     }
 
     nonisolated static func message(for error: any Error) -> String {
-        String(describing: (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription)
+        (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription
     }
 
     // MARK: - Choosing a source

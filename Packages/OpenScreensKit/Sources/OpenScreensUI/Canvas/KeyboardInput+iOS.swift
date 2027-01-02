@@ -6,15 +6,20 @@ import UIKit
 
 // Keyboard input on iPhone and iPad.
 //
-// The canvas is always the first responder while a session is live. A
-// hardware keyboard reaches it through the press events below; the on-screen
-// keyboard reaches it through `UIKeyInput`. Whether the on-screen keyboard is
-// visible is controlled by swapping the input view: an empty view keeps focus
-// (so hardware keys keep working) without showing any keys.
+// The canvas is the first responder while a session is live, unless something
+// is open over the session and has the keyboard. A hardware keyboard reaches
+// it through the press events below; the on-screen keyboard reaches it
+// through `UIKeyInput`. Whether the on-screen keyboard is visible is
+// controlled by swapping the input view: an empty view keeps focus (so
+// hardware keys keep working) without showing any keys.
 
 extension RemoteCanvasView: UIKeyInput, UITextInputTraits {
 
-    public override var canBecomeFirstResponder: Bool { true }
+    /// Not while something is open over the session. The session may connect
+    /// again by itself behind it, and the system then hands the canvas the
+    /// keyboard back: a text being written there would go on on the remote
+    /// computer.
+    public override var canBecomeFirstResponder: Bool { !session.canvasBridge.isCovered }
 
     public override var inputView: UIView? {
         showsSoftwareKeyboard ? nil : emptyInputView
@@ -118,7 +123,95 @@ extension RemoteCanvasView: UIKeyInput, UITextInputTraits {
 
     // MARK: Hardware keyboard
 
+    public override var keyCommands: [UIKeyCommand]? {
+        HardwareKeyPresses.keyCommands(for: session, action: #selector(sendToRemote(_:)))
+    }
+
+    @objc private func sendToRemote(_ command: UIKeyCommand) {
+        hardwareKeys.tapped(command, for: session)
+    }
+
     public override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let unhandled = hardwareKeys.began(presses, for: session)
+        if !unhandled.isEmpty {
+            super.pressesBegan(unhandled, with: event)
+        }
+    }
+
+    public override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let unhandled = hardwareKeys.ended(presses, for: session)
+        if !unhandled.isEmpty {
+            super.pressesEnded(unhandled, with: event)
+        }
+    }
+
+    public override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let unhandled = hardwareKeys.ended(presses, for: session)
+        if !unhandled.isEmpty {
+            super.pressesCancelled(unhandled, with: event)
+        }
+    }
+
+    func releaseAllKeys() {
+        hardwareKeys.releaseAll(for: session)
+    }
+}
+
+/// What the presses of a hardware keyboard send to the remote computer, for
+/// whichever view has them: the canvas, or the trackpad that stands in for
+/// it on the phone while the desktop is on a display.
+struct HardwareKeyPresses {
+    /// Hardware keys that are down and were sent to the remote computer.
+    private var pressedKeys: Set<UIKeyboardHIDUsage> = []
+    /// What those of them that are modifiers were sent as.
+    private var pressedModifiers: [UIKeyboardHIDUsage: ModifierKey] = [:]
+
+    // MARK: Shortcuts of the app's menus
+
+    /// The shortcuts of the menus every app is given: Find, Spelling, the
+    /// sidebar, a new window. UIKit takes them before a view hears of the
+    /// key, unless the view asks for them by name.
+    ///
+    /// Found by typing every letter and mark with every set of modifiers on
+    /// iPadOS 27.2. ⌘Q, ⌘H, ⌘M, ⌥⌘D, ⌃⌘Q, ⌘Tab, ⌘Space and the screenshots
+    /// never arrive, asked for or not; `CommandStandIn` is for those.
+    private static let menuShortcuts: [(input: String, modifiers: UIKeyModifierFlags)] = [
+        ("f", .command), ("f", [.command, .alternate]), ("g", .command), ("g", [.command, .shift]),
+        ("e", .command), (";", .command), (";", [.command, .shift]), (":", .command), (":", [.command, .shift]),
+        ("s", [.command, .control]), ("n", .command), ("w", .command),
+    ]
+
+    /// Asks for the shortcuts of the app's menus on behalf of a view, while
+    /// they are to go to the remote computer.
+    static func keyCommands(for session: RemoteSession, action: Selector) -> [UIKeyCommand]? {
+        guard session.canSendInput, session.settings.captureSystemShortcuts else { return nil }
+        return menuShortcuts.map { shortcut in
+            let command = UIKeyCommand(input: shortcut.input, modifierFlags: shortcut.modifiers, action: action)
+            command.wantsPriorityOverSystemBehavior = true
+            command.allowsAutomaticLocalization = false
+            command.allowsAutomaticMirroring = false
+            return command
+        }
+    }
+
+    /// One of them was typed. Its modifiers are held, and were sent as any
+    /// others; of the key itself this is all there is to hear.
+    mutating func tapped(_ command: UIKeyCommand, for session: RemoteSession) {
+        guard session.canSendInput, let text = command.input, let scalar = text.unicodeScalars.first else { return }
+        // Which character it is and not which key was pressed, which nobody
+        // says. A keyboard layout that has these elsewhere is a rare one.
+        let key = KeyCodes.macKey(forKeysym: Keysym.scalar(scalar))
+        let stroke = KeyStroke(
+            key: -1, macKeyCode: key?.code, text: text, textWithoutOption: text, shortcutText: text)
+        session.hardwareKeyDown(stroke)
+        session.hardwareKeyUp(key: stroke.key)
+    }
+
+    // MARK: Presses
+
+    /// Sends the presses that are for the remote computer, and returns the
+    /// rest, for the responder chain.
+    mutating func began(_ presses: Set<UIPress>, for session: RemoteSession) -> Set<UIPress> {
         var unhandled = Set<UIPress>()
         for press in presses {
             guard session.canSendInput, let key = press.key else {
@@ -126,64 +219,57 @@ extension RemoteCanvasView: UIKeyInput, UITextInputTraits {
                 continue
             }
             let usage = key.keyCode
-            if let modifier = ModifierKey(hidUsage: usage.rawValue) {
+            if let modifier = ModifierKey(hidUsage: usage.rawValue).map(session.settings.commandStandIn.meaning) {
                 pressedKeys.insert(usage)
+                pressedModifiers[usage] = modifier
                 session.hardwareModifier(modifier, down: true)
             } else if usage == .keyboardCapsLock {
                 // Reported as a press; the flags say which state it left
                 // Caps Lock in.
                 session.hardwareCapsLock(isOn: key.modifierFlags.contains(.alphaShift))
-            } else if let stroke = stroke(for: key) {
+            } else if let stroke = Self.stroke(for: key) {
                 pressedKeys.insert(usage)
                 session.hardwareKeyDown(stroke)
             } else {
                 unhandled.insert(press)
             }
         }
-        if !unhandled.isEmpty {
-            super.pressesBegan(unhandled, with: event)
-        }
+        return unhandled
     }
 
-    public override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        release(presses, event: event, forward: super.pressesEnded)
-    }
-
-    public override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        release(presses, event: event, forward: super.pressesCancelled)
-    }
-
-    private func release(
-        _ presses: Set<UIPress>,
-        event: UIPressesEvent?,
-        forward: (Set<UIPress>, UIPressesEvent?) -> Void
-    ) {
+    /// Lets go of the keys that were sent, and returns the presses that
+    /// were not.
+    mutating func ended(_ presses: Set<UIPress>, for session: RemoteSession) -> Set<UIPress> {
         var unhandled = Set<UIPress>()
         for press in presses {
             guard let usage = press.key?.keyCode, pressedKeys.remove(usage) != nil else {
                 unhandled.insert(press)
                 continue
             }
-            if let modifier = ModifierKey(hidUsage: usage.rawValue) {
+            if let modifier = pressedModifiers.removeValue(forKey: usage) {
                 session.hardwareModifier(modifier, down: false)
             } else {
                 session.hardwareKeyUp(key: usage.rawValue)
             }
         }
-        if !unhandled.isEmpty {
-            forward(unhandled, event)
-        }
+        return unhandled
+    }
+
+    mutating func releaseAll(for session: RemoteSession) {
+        session.releaseHardwareKeys()
+        pressedKeys.removeAll()
+        pressedModifiers.removeAll()
     }
 
     /// Describes a key press by what it types on the keyboard's layout.
-    private func stroke(for key: UIKey) -> KeyStroke? {
+    private static func stroke(for key: UIKey) -> KeyStroke? {
         let usage = key.keyCode.rawValue
         let keyCode = KeyCodes.macKeyCode(forHIDUsage: usage)
         if let special = KeyCodes.keysym(forHIDUsage: usage) {
             return KeyStroke(key: usage, macKeyCode: keyCode, special: special)
         }
-        let plain = Self.typedText(key.charactersIgnoringModifiers)
-        let composed = Self.typedText(key.characters)
+        let plain = typedText(key.charactersIgnoringModifiers)
+        let composed = typedText(key.characters)
         guard !plain.isEmpty || !composed.isEmpty else { return nil }
         // With Control held the system reports a control code, and a dead
         // key reports nothing it types by itself; both fall back to the
@@ -205,11 +291,6 @@ extension RemoteCanvasView: UIKeyInput, UITextInputTraits {
               !text.hasPrefix("UIKeyInput"), text != "Dead" else { return "" }
         return text
     }
-
-    func releaseAllKeys() {
-        session.releaseHardwareKeys()
-        pressedKeys.removeAll()
-    }
 }
 
 // MARK: - Key bar above the on-screen keyboard
@@ -221,6 +302,8 @@ struct KeyboardAccessoryBar: View {
 
     let session: RemoteSession
     let bridge: CanvasBridge
+    /// Puts the keyboard away, for a keyboard that is not the canvas's.
+    var onHide: (() -> Void)?
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -242,7 +325,11 @@ struct KeyboardAccessoryBar: View {
                     AccessoryKeyLabel(text: "F1–12")
                 }
                 Button {
-                    bridge.hideKeyboard()
+                    if let onHide {
+                        onHide()
+                    } else {
+                        bridge.hideKeyboard()
+                    }
                 } label: {
                     AccessoryKeyLabel(symbol: "keyboard.chevron.compact.down")
                 }

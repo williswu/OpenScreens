@@ -1,4 +1,6 @@
+import CoreGraphics
 import RFBTestServer
+import UIKit
 import XCTest
 
 /// Touches and key presses, from the finger to the wire.
@@ -106,6 +108,134 @@ final class SessionUITests: XCTestCase {
             return events[down...].contains { if case .pointer(_, _, 0) = $0 { true } else { false } }
         }
         return (press.x, press.y)
+    }
+
+    // MARK: - The picture
+
+    /// What the server shows is what is on the glass, in its own colours.
+    ///
+    /// Where the picture lies on the device is found the way a person would
+    /// find it: by two taps, and where the server says they landed.
+    func testTheRemoteScreenIsDrawnAsTheServerShowsIt() async throws {
+        let canvas = try await launch(touch: "touch")
+        let first = CGVector(dx: 0.3, dy: 0.45)
+        let second = CGVector(dx: 0.7, dy: 0.55)
+        let firstClick = await tapAndWaitForClick(first, in: canvas)
+        let a = try XCTUnwrap(firstClick, "no click arrived: \(server.events)")
+        try await Task.sleep(for: .milliseconds(500))
+        let secondClick = await tapAndWaitForClick(second, in: canvas)
+        let b = try XCTUnwrap(secondClick, "no second click arrived")
+        // The first touch put the controls away. Let them go.
+        try await Task.sleep(for: .seconds(1))
+
+        let screenshot = canvas.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let shown = try XCTUnwrap(screenshot.image.cgImage.flatMap(Pixels.init))
+        let remote = try XCTUnwrap(
+            DemoDesktop.image(width: Int(remoteSize.width), height: Int(remoteSize.height))
+                .flatMap(Pixels.init))
+
+        // Remote pixels to a point of the canvas, the same across and down.
+        let frame = canvas.frame
+        let pixelsPerPoint = CGFloat(b.x - a.x) / (frame.width * (second.dx - first.dx))
+        XCTAssertGreaterThan(pixelsPerPoint, 0, "the taps did not land apart")
+        guard pixelsPerPoint > 0 else { return }
+        let shotScale = CGFloat(shown.width) / frame.width
+
+        var compared = 0
+        var alike = 0
+        var worst = ""
+        for remoteY in stride(from: 30, to: Int(remoteSize.height) - 30, by: 30) {
+            for remoteX in stride(from: 30, to: Int(remoteSize.width) - 30, by: 30) {
+                // Where the picture is even, so that being a pixel or two
+                // out in finding the place does not matter.
+                guard let expected = remote.evenColour(x: remoteX, y: remoteY, reach: 8) else { continue }
+                let pointX = frame.width * first.dx + CGFloat(remoteX - a.x) / pixelsPerPoint
+                let pointY = frame.height * first.dy + CGFloat(remoteY - a.y) / pixelsPerPoint
+                guard let found = shown.colour(
+                    x: Int((pointX * shotScale).rounded()), y: Int((pointY * shotScale).rounded()), reach: 1)
+                else { continue }
+                compared += 1
+                let difference = max(
+                    abs(found.red - expected.red), abs(found.green - expected.green),
+                    abs(found.blue - expected.blue))
+                if difference <= 0.06 {
+                    alike += 1
+                } else if worst.isEmpty {
+                    worst = "at \(remoteX),\(remoteY) the screen has \(found) and the server \(expected)"
+                }
+            }
+        }
+        XCTAssertGreaterThan(compared, 80, "too little of the picture was found on the screen")
+        // The pointer, and the handle that brings the controls back, lie
+        // over a little of it.
+        XCTAssertGreaterThanOrEqual(
+            Double(alike), Double(compared) * 0.92,
+            "the screen does not show the server's picture: \(alike) of \(compared) places alike; \(worst)")
+    }
+
+    /// The pixels of an image as sRGB, whatever it was made in.
+    private struct Pixels {
+        let width: Int
+        let height: Int
+        private let bytes: [UInt8]
+
+        init?(_ image: CGImage) {
+            let width = image.width, height = image.height
+            guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+            var bytes = [UInt8](repeating: 0, count: width * height * 4)
+            let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(
+                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: width * 4, space: space,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return true
+            }
+            guard drawn else { return nil }
+            self.width = width
+            self.height = height
+            self.bytes = bytes
+        }
+
+        typealias Colour = (red: Double, green: Double, blue: Double)
+
+        /// The mean colour of the square that reaches `reach` pixels each
+        /// way from a place, counted from the top left. Nil off the image.
+        func colour(x: Int, y: Int, reach: Int) -> Colour? {
+            guard x - reach >= 0, y - reach >= 0, x + reach < width, y + reach < height else { return nil }
+            var red = 0, green = 0, blue = 0
+            for row in (y - reach)...(y + reach) {
+                for column in (x - reach)...(x + reach) {
+                    let index = (row * width + column) * 4
+                    red += Int(bytes[index])
+                    green += Int(bytes[index + 1])
+                    blue += Int(bytes[index + 2])
+                }
+            }
+            let count = Double((2 * reach + 1) * (2 * reach + 1)) * 255
+            return (Double(red) / count, Double(green) / count, Double(blue) / count)
+        }
+
+        /// The colour at a place, when the square around it is all but one
+        /// colour. Nil where the picture has an edge.
+        func evenColour(x: Int, y: Int, reach: Int) -> Colour? {
+            guard let centre = colour(x: x, y: y, reach: 1) else { return nil }
+            let around = [
+                (-reach, -reach), (reach, -reach), (-reach, reach), (reach, reach),
+                (0, -reach), (0, reach), (-reach, 0), (reach, 0),
+            ]
+            for (dx, dy) in around {
+                guard let other = colour(x: x + dx, y: y + dy, reach: 1) else { return nil }
+                if abs(other.red - centre.red) > 0.02 || abs(other.green - centre.green) > 0.02
+                    || abs(other.blue - centre.blue) > 0.02 {
+                    return nil
+                }
+            }
+            return centre
+        }
     }
 
     // MARK: - Touch mode
@@ -264,6 +394,56 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(down.isEmpty, "keys left down: \(down)")
     }
 
+    // MARK: - Shortcuts
+
+    /// The simulator is given its keyboard with the first key that is typed,
+    /// which may be lost over that.
+    private func attachKeyboard() async {
+        for _ in 0..<10 {
+            app.typeKey("1", modifierFlags: [])
+            let hasCome = await server.waitForEvents(timeout: .seconds(1)) { $0.contains(.key(keysym: 0x31, isDown: false)) }
+            if hasCome { break }
+        }
+    }
+
+    /// The menus every app is given have shortcuts of their own, Find's among
+    /// them, and UIKit took those before the remote computer heard of them.
+    func testShortcutsOfTheAppsMenusGoToTheRemoteComputer() async throws {
+        _ = try await launch(touch: "touch")
+        await attachKeyboard()
+
+        for (key, flags, expected) in [
+            ("f", .command, ["+ffe3", "+66", "-66", "-ffe3"]),
+            ("g", .command, ["+ffe3", "+67", "-67", "-ffe3"]),
+            ("e", .command, ["+ffe3", "+65", "-65", "-ffe3"]),
+            ("n", .command, ["+ffe3", "+6e", "-6e", "-ffe3"]),
+            // One that UIKit leaves alone, to compare.
+            ("k", .command, ["+ffe3", "+6b", "-6b", "-ffe3"]),
+        ] as [(String, XCUIElement.KeyModifierFlags, [String])] {
+            server.clearEvents()
+            app.typeKey(key, modifierFlags: flags)
+            _ = await server.waitForEvents(timeout: .seconds(3)) { $0.contains(.key(keysym: 0xffe3, isDown: false)) }
+            XCTAssertEqual(keyEvents(), expected, "⌘\(key)")
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// iPadOS acts on ⌘Tab, ⌘Q and ⌘Space itself and tells no app of them.
+    /// With ⌥ in place of ⌘ they are the remote computer's.
+    func testOptionStandsInForCommand() async throws {
+        app.launchEnvironment["OPENSCREENS_COMMAND_STAND_IN"] = "leftOption"
+        _ = try await launch(touch: "touch")
+        await attachKeyboard()
+
+        for (key, keysym) in [(XCUIKeyboardKey.tab.rawValue, "ff09"), ("q", "71"), (" ", "20"), ("h", "68"), ("m", "6d")] {
+            server.clearEvents()
+            app.typeKey(key, modifierFlags: .option)
+            _ = await server.waitForEvents(timeout: .seconds(3)) { $0.contains(.key(keysym: 0xffe3, isDown: false)) }
+            XCTAssertEqual(keyEvents(), ["+ffe3", "+" + keysym, "-" + keysym, "-ffe3"])
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     // MARK: - Leaving
 
     // MARK: - Controls
@@ -302,6 +482,91 @@ final class SessionUITests: XCTestCase {
             XCTAssertTrue(disconnect.isHittable, "the controls went and left no way to bring them back")
             _ = floats
         }
+    }
+
+    /// A session is begun again from its menu, and stays where it is.
+    func testReconnectingStartsAnewOnTheSameScreen() async throws {
+        let canvas = try await launch(touch: "touch")
+        showControls()
+        app.buttons["More"].firstMatch.tap()
+        let reconnect = app.buttons["Reconnect"].firstMatch
+        XCTAssertTrue(reconnect.waitForExistence(timeout: 5), "there is no way to connect again")
+        reconnect.tap()
+
+        let hasReconnected = await server.waitForEvents(timeout: .seconds(15)) { $0.contains(.connected) }
+        XCTAssertTrue(hasReconnected, "the app did not connect again")
+        XCTAssertTrue(canvas.waitForExistence(timeout: 10), "the remote screen is gone")
+    }
+
+    /// The controls are gone while a session connects again, and took what
+    /// they had opened with them: a text half written, or files on their way.
+    func testATextBeingWrittenOutlastsAReconnection() async throws {
+        _ = try await launch(touch: "touch")
+        showControls()
+        app.buttons["More"].firstMatch.tap()
+        let typeText = app.buttons["Type Text…"].firstMatch
+        XCTAssertTrue(typeText.waitForExistence(timeout: 5), "there is no way to write a text")
+        typeText.tap()
+        // The remote screen behind the sheet takes text as well.
+        let text = app.textViews.matching(NSPredicate(format: "NOT label BEGINSWITH 'Screen of'")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap()
+        text.typeText("Ab")
+
+        server.clearEvents()
+        server.endSessions(announced: false)
+        let hasReconnected = await server.waitForEvents(timeout: .seconds(20)) { $0.contains(.connected) }
+        XCTAssertTrue(hasReconnected, "the app did not connect again")
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertTrue(text.exists, "the text went with the connection")
+        // Written on without another tap. What is typed is the sheet's as
+        // long as it is open, and not the remote computer's behind it.
+        app.typeText("c")
+        XCTAssertEqual(text.value as? String, "Abc", "the remote screen took the keyboard: \(keyEvents())")
+
+        app.buttons["Type"].firstMatch.tap()
+        let typed = await server.waitForEvents(timeout: .seconds(10)) {
+            $0.contains(.key(keysym: 0x63, isDown: false))
+        }
+        XCTAssertTrue(typed, "the text never arrived: \(keyEvents())")
+        // With the sheet gone the remote computer has the keyboard again.
+        server.clearEvents()
+        app.typeText("d")
+        let typedOn = await server.waitForEvents(timeout: .seconds(5)) {
+            $0.contains(.key(keysym: 0x64, isDown: false))
+        }
+        XCTAssertTrue(typedOn, "nothing has the keyboard: \(keyEvents())")
+    }
+
+    /// The keyboard comes out by itself for a password, and what the card
+    /// has under the field was behind it.
+    func testSigningInIsDoneAboveTheKeyboard() async throws {
+        let image = try XCTUnwrap(DemoDesktop.image(width: Int(remoteSize.width), height: Int(remoteSize.height)))
+        let locked = RFBTestServer(image: image, configuration: .init(password: "secret"))
+        let port = try await locked.start()
+        defer { locked.stop() }
+        XCUIDevice.shared.orientation = .portrait
+        app.launchEnvironment["OPENSCREENS_CONNECT"] = "vnc://127.0.0.1:\(port)"
+        app.launch()
+
+        let password = app.secureTextFields["Password"].firstMatch
+        XCTAssertTrue(password.waitForExistence(timeout: 20), "nobody asked for the password")
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 5) else {
+            throw XCTSkip("The Simulator types with the keyboard of the Mac, and shows none.")
+        }
+        // The card is on its way up with it.
+        try await Task.sleep(for: .seconds(1))
+        let connect = app.buttons["Connect"].firstMatch
+        for button in [connect, app.buttons["Cancel"].firstMatch] {
+            XCTAssertTrue(button.isHittable, "the keyboard is over \(button.label)")
+            XCTAssertLessThanOrEqual(button.frame.maxY, keyboard.frame.minY)
+        }
+
+        password.typeText("secret")
+        connect.tap()
+        let connected = await locked.waitForEvents(timeout: .seconds(20)) { $0.contains(.connected) }
+        XCTAssertTrue(connected, "the password did not get there")
     }
 
     func testDisconnectingClosesTheConnection() async throws {

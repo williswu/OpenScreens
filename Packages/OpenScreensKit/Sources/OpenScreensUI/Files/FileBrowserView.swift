@@ -10,19 +10,11 @@ public struct FileBrowserView: View {
 
     @State private var browser: FileBrowser?
     @State private var selection = Set<SFTPItem.ID>()
-    @State private var picker: Picker?
+    @State private var picking = FilePicking()
     @State private var naming: Naming?
     @State private var nameText = ""
     @State private var doomed: [SFTPItem] = []
     @State private var pendingUpload: [URL] = []
-    @State private var pendingDownload: [SFTPItem] = []
-
-    /// What the system file picker is open for. One picker serves both,
-    /// because a view can only present one.
-    private enum Picker: Identifiable {
-        case upload, downloadDestination
-        var id: Self { self }
-    }
 
     private enum Naming: Identifiable {
         case newFolder
@@ -58,9 +50,7 @@ public struct FileBrowserView: View {
         }
         .task {
             guard browser == nil else { return }
-            let browser = FileBrowser(
-                computer: computer, credentials: model.credentials,
-                sshKeys: model.sshKeys, knownHosts: model.knownHosts)
+            let browser = model.fileBrowser(for: computer)
             self.browser = browser
             browser.start()
         }
@@ -68,19 +58,14 @@ public struct FileBrowserView: View {
             browser?.close()
         }
         .fileImporter(
-            isPresented: Binding(get: { picker != nil }, set: { if !$0 { picker = nil } }),
-            allowedContentTypes: picker == .downloadDestination ? [.folder] : [.item, .folder],
-            allowsMultipleSelection: picker == .upload
+            isPresented: $picking.isPresented,
+            allowedContentTypes: picking.picksFolder ? [.folder] : [.item, .folder],
+            allowsMultipleSelection: !picking.picksFolder
         ) { result in
-            let purpose = picker
-            picker = nil
-            guard case .success(let urls) = result, !urls.isEmpty else { return }
-            switch purpose {
+            guard case .success(let urls) = result, let first = urls.first else { return }
+            switch picking.purpose {
             case .upload: requestUpload(urls)
-            case .downloadDestination:
-                browser?.download(pendingDownload, to: urls[0])
-                pendingDownload = []
-            case nil: break
+            case .download(let items): browser?.download(items, to: first)
             }
         }
         .alert(
@@ -110,7 +95,7 @@ public struct FileBrowserView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(String(localized: "This deletes them from \(computer.displayName) for good. Folders are deleted with everything in them."))
+            Text("This deletes them from \(computer.displayName) for good. Folders are deleted with everything in them.")
         }
         .confirmationDialog(
             replacementTitle,
@@ -147,13 +132,28 @@ public struct FileBrowserView: View {
 
     // MARK: - Content
 
-    @ViewBuilder
     private func content(_ browser: FileBrowser) -> some View {
+        VStack(spacing: 0) {
+            Group {
+                main(browser)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Without a connection too: some may have failed with it, and
+            // others are waiting for the next.
+            if !browser.transfers.isEmpty {
+                Divider()
+                TransferList(browser: browser)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func main(_ browser: FileBrowser) -> some View {
         switch browser.phase {
         case .connecting:
             VStack(spacing: 12) {
                 ProgressView()
-                Text(String(localized: "Connecting to \(computer.displayName)…"))
+                Text("Connecting to \(computer.displayName)…")
                     .foregroundStyle(.secondary)
             }
         case .signIn(let prompt):
@@ -182,16 +182,10 @@ public struct FileBrowserView: View {
                 Button("Try Again") {
                     browser.start()
                 }
-                .buttonStyle(.glass)
+                .glassButtonStyle()
             }
         case .ready:
-            VStack(spacing: 0) {
-                listing(browser)
-                if !browser.transfers.isEmpty {
-                    Divider()
-                    TransferList(browser: browser)
-                }
-            }
+            listing(browser)
         }
     }
 
@@ -254,8 +248,7 @@ public struct FileBrowserView: View {
             }
         }
         Button("Download…", systemImage: "arrow.down.circle") {
-            pendingDownload = [item]
-            picker = .downloadDestination
+            picking.begin(.download([item]))
         }
         Button("Rename…", systemImage: "pencil") {
             nameText = item.name
@@ -288,15 +281,14 @@ public struct FileBrowserView: View {
         #endif
         ToolbarItemGroup(placement: .primaryAction) {
             Button("Upload", systemImage: "arrow.up.circle") {
-                picker = .upload
+                picking.begin(.upload)
             }
             .disabled(browser?.phase != .ready)
             .help("Copy files from this device to this folder")
 
             Button("Download", systemImage: "arrow.down.circle") {
                 if let browser {
-                    pendingDownload = selected(in: browser)
-                    picker = .downloadDestination
+                    picking.begin(.download(selected(in: browser)))
                 }
             }
             .disabled(selection.isEmpty || browser?.phase != .ready)
@@ -341,8 +333,8 @@ public struct FileBrowserView: View {
     }
 
     private var namingTitle: String {
-        if case .rename = naming { return "Rename" }
-        return "New Folder"
+        if case .rename = naming { return String(localized: "Rename") }
+        return String(localized: "New Folder")
     }
 
     private var deletionTitle: String {
@@ -356,6 +348,30 @@ public struct FileBrowserView: View {
         return names.count == 1
             ? String(localized: "“\(names[0])” is already in this folder.")
             : String(localized: "\(names.count) of these are already in this folder.")
+    }
+}
+
+/// What the system's file picker is open for. One picker serves both ways,
+/// because a view can only present one.
+struct FilePicking {
+    enum Purpose: Equatable {
+        /// Files and folders to copy to the computer.
+        case upload
+        /// A folder to copy these into.
+        case download([SFTPItem])
+    }
+
+    /// Whether the picker is to be on screen. The system turns this off as
+    /// the picker closes, and only then says what was picked, so what it was
+    /// open for has to outlast it.
+    var isPresented = false
+    private(set) var purpose = Purpose.upload
+
+    var picksFolder: Bool { purpose != .upload }
+
+    mutating func begin(_ purpose: Purpose) {
+        self.purpose = purpose
+        isPresented = true
     }
 }
 
@@ -399,6 +415,9 @@ private struct FileRow: View {
 private struct TransferList: View {
     let browser: FileBrowser
 
+    /// How many there is room for under the folder.
+    private static let shownCount = 4
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -413,7 +432,8 @@ private struct TransferList: View {
                     .font(.callout)
                 }
             }
-            ForEach(browser.transfers.suffix(4)) { transfer in
+            let shown = FileBrowser.mostTelling(of: browser.transfers, limit: Self.shownCount)
+            ForEach(shown) { transfer in
                 HStack(spacing: 10) {
                     Image(systemName: transfer.isUpload ? "arrow.up" : "arrow.down")
                         .font(.caption.weight(.bold))
@@ -436,6 +456,12 @@ private struct TransferList: View {
                     }
                 }
             }
+            if browser.transfers.count > shown.count {
+                Text("\(browser.transfers.count - shown.count) more",
+                     comment: "How many transfers there are besides the ones listed above.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -456,10 +482,10 @@ private struct TransferList: View {
                     .progressViewStyle(.linear)
             }
         case .finished:
-            let done = transfer.isUpload ? "Uploaded" : "Downloaded"
+            let done = transfer.isUpload ? String(localized: "Uploaded") : String(localized: "Downloaded")
             if let note = transfer.skippedNote {
                 // The copy is there, and it is not all of it.
-                Text(done + ". " + note)
+                Text("\(done). \(note)", comment: "That a file was copied, and then what was left out of the copy.")
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .lineLimit(2)
@@ -510,13 +536,9 @@ private struct FileSignInCard: View {
                     .frame(height: 44)
                 Text("Sign In to Browse Files")
                     .font(.title3.weight(.semibold))
-                Group {
-                    if computer.kind.isApple {
-                        Text("Files are reached through Remote Login, with your account on \(computer.displayName).")
-                    } else {
-                        Text("Files are reached through SSH, with your account on \(computer.displayName).")
-                    }
-                }
+                Text(computer.kind.isApple
+                    ? "Files are reached through Remote Login, with your account on \(computer.displayName)."
+                    : "Files are reached through SSH, with your account on \(computer.displayName).")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -557,10 +579,10 @@ private struct FileSignInCard: View {
 
             HStack(spacing: 12) {
                 Button("Cancel", role: .cancel, action: onCancel)
-                    .buttonStyle(.glass)
+                    .glassButtonStyle()
                     .keyboardShortcut(.cancelAction)
                 Button("Connect", action: submit)
-                    .buttonStyle(.glassProminent)
+                    .glassProminentButtonStyle()
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canSubmit)
             }

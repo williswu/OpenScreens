@@ -8,14 +8,26 @@ final class VNCClipboardSynchronizerTests: XCTestCase {
     private final class FakeClipboard: VNCClipboardProviding {
         var changeCount = 0
         var content: VNCClipboardContent?
+        /// Answers reads as a person answering the paste prompt with Don't
+        /// Allow would.
+        var refusesReads = false
+        private(set) var reads = 0
+        private(set) var lastReadWasRefused = false
 
         var text: String? { content?.plainText }
 
         func hasTransferableContent(for support: VNCClipboardContentSupport) -> Bool {
-            readContent(for: support) != nil
+            accepted(for: support) != nil
         }
 
         func readContent(for support: VNCClipboardContentSupport) -> VNCClipboardContent? {
+            reads += 1
+            let accepted = accepted(for: support)
+            lastReadWasRefused = refusesReads && accepted != nil
+            return refusesReads ? nil : accepted
+        }
+
+        private func accepted(for support: VNCClipboardContentSupport) -> VNCClipboardContent? {
             guard let content else { return nil }
             let accepted = content.filtered { support.accepts($0.type) }
             return accepted.isEmpty ? nil : accepted
@@ -66,6 +78,69 @@ final class VNCClipboardSynchronizerTests: XCTestCase {
             observesApplicationLifecycle: false,
             automaticallyMonitors: automaticallyMonitors,
             clipboardChangeNotification: clipboardChangeNotification)
+    }
+
+    /// Every read of what another app copied can bring up the system's paste
+    /// prompt, so a clipboard with nothing to send is not read.
+    func testAClipboardWithNothingToSendIsNotRead() {
+        let clipboard = FakeClipboard()
+        var sent: [String] = []
+        let synchronizer = makeSynchronizer(clipboard: clipboard) { sent.append($0) }
+        synchronizer.sharedClipboardEnabled = true
+
+        clipboard.copyOnDevice(nil as String?)
+        synchronizer.localClipboardDidChange()
+
+        XCTAssertEqual(clipboard.reads, 0)
+        XCTAssertTrue(sent.isEmpty)
+    }
+
+    /// Turned down once, the device's clipboard is not read again by itself,
+    /// however often it changes, until it is sent by hand.
+    func testADeniedReadIsNotAskedAgainUntilTheClipboardIsSentByHand() {
+        let clipboard = FakeClipboard()
+        clipboard.refusesReads = true
+        var sent: [String] = []
+        let synchronizer = makeSynchronizer(clipboard: clipboard) { sent.append($0) }
+        synchronizer.sharedClipboardEnabled = true
+
+        clipboard.copyOnDevice("first")
+        synchronizer.localClipboardDidChange()
+        XCTAssertEqual(clipboard.reads, 1)
+
+        clipboard.copyOnDevice("second")
+        synchronizer.localClipboardDidChange()
+        synchronizer.syncLocalClipboardBeforePaste()
+        XCTAssertEqual(clipboard.reads, 1)
+        XCTAssertTrue(sent.isEmpty)
+
+        clipboard.refusesReads = false
+        synchronizer.sendClipboard()
+        XCTAssertEqual(sent, ["second"])
+
+        clipboard.copyOnDevice("third")
+        synchronizer.localClipboardDidChange()
+        XCTAssertEqual(sent, ["second", "third"])
+    }
+
+    /// A refusal holds for the connection it was given on.
+    func testANewConnectionMayReadTheClipboardAgain() {
+        let clipboard = FakeClipboard()
+        clipboard.refusesReads = true
+        var sent: [String] = []
+        let synchronizer = makeSynchronizer(clipboard: clipboard) { sent.append($0) }
+        synchronizer.sharedClipboardEnabled = true
+
+        clipboard.copyOnDevice("first")
+        synchronizer.localClipboardDidChange()
+        XCTAssertEqual(clipboard.reads, 1)
+
+        clipboard.refusesReads = false
+        synchronizer.connectionStateDidChange(.connecting)
+        synchronizer.connectionStateDidChange(.connected)
+        clipboard.copyOnDevice("second")
+        synchronizer.localClipboardDidChange()
+        XCTAssertEqual(sent, ["second"])
     }
 
     func testManualGetUsesLatestRemoteClipboardWhileSharingIsOff() {
@@ -171,6 +246,52 @@ final class VNCClipboardSynchronizerTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty)
     }
 
+    func testSyncLocalClipboardBeforePasteFlushesPreConnectAndPendingCopies() {
+        let clipboard = FakeClipboard()
+        clipboard.copyOnDevice("copied before connect")
+        var sent: [String] = []
+        let synchronizer = makeSynchronizer(clipboard: clipboard) { sent.append($0) }
+        synchronizer.sharedClipboardEnabled = true
+        XCTAssertTrue(sent.isEmpty)
+
+        // First paste flushes what was already on the local clipboard.
+        synchronizer.syncLocalClipboardBeforePaste()
+        XCTAssertEqual(sent, ["copied before connect"])
+
+        // A second paste without any local change must not resend.
+        synchronizer.syncLocalClipboardBeforePaste()
+        XCTAssertEqual(sent, ["copied before connect"])
+
+        // After the remote Mac publishes its clipboard, pasting must not overwrite it.
+        synchronizer.receiveRemoteClipboardText("copied on remote")
+        synchronizer.syncLocalClipboardBeforePaste()
+        XCTAssertEqual(sent, ["copied before connect"])
+
+        // A new local copy (before the polling timer runs) flushes immediately on paste.
+        clipboard.copyOnDevice("fresh local copy")
+        synchronizer.syncLocalClipboardBeforePaste()
+        XCTAssertEqual(sent, ["copied before connect", "fresh local copy"])
+    }
+
+    /// A copy made on the remote computer is newer than whatever this device
+    /// held before the session, even before the remote says what it copied.
+    func testPasteAfterARemoteCopyLeavesThePreConnectClipboardBehind() {
+        let clipboard = FakeClipboard()
+        clipboard.copyOnDevice("copied before connect")
+        var sent: [String] = []
+        let synchronizer = makeSynchronizer(clipboard: clipboard) { sent.append($0) }
+        synchronizer.sharedClipboardEnabled = true
+
+        synchronizer.noteRemoteCopyRequested()
+        synchronizer.syncLocalClipboardBeforePaste()
+        XCTAssertTrue(sent.isEmpty)
+
+        // A copy made here afterwards is newer still, and goes.
+        clipboard.copyOnDevice("copied here after")
+        synchronizer.syncLocalClipboardBeforePaste()
+        XCTAssertEqual(sent, ["copied here after"])
+    }
+
     func testSharedClipboardTransfersBothDirectionsWithoutEcho() {
         let clipboard = FakeClipboard()
         var sent: [String] = []
@@ -208,6 +329,30 @@ final class VNCClipboardSynchronizerTests: XCTestCase {
         synchronizer.connectionStateDidChange(.connected)
 
         XCTAssertEqual(sent, ["copied while reconnecting"])
+    }
+
+    /// The usual way to it on a phone: copy something in another app and come
+    /// back, by when the connection has gone and is on its way back too.
+    func testWhatWasCopiedInAnotherAppIsSentOnceTheConnectionIsBack() {
+        let clipboard = FakeClipboard()
+        var connected = true
+        var sent: [String] = []
+        let synchronizer = makeSynchronizer(clipboard: clipboard, connected: { connected }) { sent.append($0) }
+        synchronizer.sharedClipboardEnabled = true
+
+        synchronizer.applicationWillResignActive()
+        clipboard.copyOnDevice("copied in another app")
+        synchronizer.localClipboardDidChange()
+        connected = false
+        synchronizer.connectionStateDidChange(.reconnecting(attempt: 1, delay: 0))
+        synchronizer.applicationDidBecomeActive()
+        XCTAssertEqual(sent, [])
+
+        connected = true
+        synchronizer.connectionStateDidChange(.connected)
+        XCTAssertEqual(sent, ["copied in another app"])
+        synchronizer.localClipboardDidChange()
+        XCTAssertEqual(sent.count, 1)
     }
 
     func testConnectionBoundaryClearsCachedRemoteClipboard() {

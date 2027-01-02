@@ -17,7 +17,9 @@ enum SessionInputEvent: Sendable, Equatable {
     case pause(nanoseconds: UInt64)
     case pointer(buttonMask: UInt8, x: UInt16, y: UInt16)
     case scroll(AppleScrollEvent)
+    case directTouch(AppleDirectTouch)
     case gesture(AppleGestureEvent)
+    case trackpadGesture(AppleTrackpadGesture)
     case clipboard(ClipboardContent)
     /// A prebuilt file-transfer message kept in order with pointer input.
     case fileTransfer(Data)
@@ -54,6 +56,16 @@ struct SessionInputQueue: Sendable {
                     buttonMask: newMask,
                     x: newX,
                     y: newY)
+            } else {
+                pending.append(event)
+            }
+
+        case let (.directTouch(a), .directTouch(b))
+            where b.continues(a):
+            // Keep the original press and coalesce only later moves.
+            if pending.count >= 2, case .directTouch(let previous) = pending[pending.count - 2],
+               a.continues(previous) {
+                pending[pending.count - 1] = event
             } else {
                 pending.append(event)
             }

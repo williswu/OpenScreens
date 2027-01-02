@@ -39,6 +39,16 @@
 #
 # The app is then signed with the certificate on this Mac and sent to the
 # notary service with notarytool, and the key is asked for nothing else.
+#
+# The certificate does not have to be installed. DEVELOPER_ID_P12 names it
+# exported with its private key as PKCS#12, and its passphrase is read from
+# the file of the same name with .password added, or from the file
+# DEVELOPER_ID_P12_PASSWORD_FILE names. It goes into a keychain of the
+# release's own, which is gone again when the script ends:
+#
+#   DEVELOPER_ID_P12=/path/to/developer-id-application.p12 \
+#   DEVELOPER_ID_PROFILE="OpenScreens Developer ID" \
+#   APP_STORE_CONNECT_KEY=... APP_STORE_CONNECT_ISSUER=... scripts/release-mac.sh
 # So is the disk image, which is then one macOS knows before it is opened,
 # and one a copy of the app would take from this developer even if the
 # update key were lost.
@@ -55,6 +65,42 @@ cd "$(dirname "$0")/.."
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+if [ -n "${DEVELOPER_ID_P12:-}" ]; then
+    P12_PASSWORD_FILE=${DEVELOPER_ID_P12_PASSWORD_FILE:-$DEVELOPER_ID_P12.password}
+    [ -r "$DEVELOPER_ID_P12" ] && [ -r "$P12_PASSWORD_FILE" ] || {
+        echo "DEVELOPER_ID_P12 needs the file and its passphrase in $P12_PASSWORD_FILE." >&2
+        exit 1
+    }
+    KEYCHAIN="$WORK/release.keychain-db"
+    KEYCHAIN_PASSWORD=$(openssl rand -hex 16)
+    SEARCH_LIST=$(security list-keychains -d user | sed -e 's/^ *"//' -e 's/"$//')
+    # Put the keychains that were searched back, and drop the release's own.
+    restore_keychains() {
+        old_ifs=$IFS
+        IFS='
+'
+        # shellcheck disable=SC2086 # one keychain per line
+        security list-keychains -d user -s $SEARCH_LIST
+        IFS=$old_ifs
+        security delete-keychain "$KEYCHAIN" 2>/dev/null || true
+    }
+    trap 'restore_keychains; rm -rf "$WORK"' EXIT
+    security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+    security set-keychain-settings -lut 21600 "$KEYCHAIN"
+    security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+    security import "$DEVELOPER_ID_P12" -k "$KEYCHAIN" -f pkcs12 \
+        -P "$(cat "$P12_PASSWORD_FILE")" -T /usr/bin/codesign > /dev/null
+    # codesign may then use the key without asking anyone.
+    security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
+        -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+    old_ifs=$IFS
+    IFS='
+'
+    # shellcheck disable=SC2086 # one keychain per line
+    security list-keychains -d user -s "$KEYCHAIN" $SEARCH_LIST
+    IFS=$old_ifs
+fi
+
 TEAM=$(sed -n 's/^DEVELOPMENT_TEAM *= *//p' Config/Signing.xcconfig | head -1)
 [ -n "$TEAM" ] || { echo "Set DEVELOPMENT_TEAM in Config/Signing.xcconfig first." >&2; exit 1; }
 VERSION=${OPENSCREENS_VERSION:-$(sed -n 's/^MARKETING_VERSION *= *//p' Config/Base.xcconfig)}
@@ -68,7 +114,9 @@ DOWNLOADS=https://github.com/burakgon/OpenScreens/releases/download/v$VERSION/
 }
 # What the app shows as new after an update is its own copy of the change
 # log, and what the feed says about this release is this release's part of
-# it. Neither may be out of date.
+# it. Neither may be out of date. Comments in it are for the app's copy: a
+# version before 1.10 would show them. What the Mac app leaves out of its own
+# copy is left out here as well: it sells no OpenScreens Pro.
 cmp -s CHANGELOG.md Packages/OpenScreensKit/Sources/OpenScreensUI/Resources/CHANGELOG.md || {
     echo "The change log in the app is not the one at the top. Run scripts/sync-changelog.sh." >&2
     exit 1
@@ -77,7 +125,13 @@ NOTES="$WORK/notes.md"
 awk -v version="$VERSION" '
     /^## / { printing = ($2 == version); next }
     printing { print }
-' CHANGELOG.md | sed -e '/./,$!d' > "$NOTES"
+' CHANGELOG.md | awk '
+    function finish() { if (!out) printf "%s", item; item = ""; out = 0 }
+    /^- / || (blank && /^[^ ]/) { finish() }
+    /<!-- only where Pro is sold -->/ { out = 1 }
+    { item = item $0 "\n"; blank = ($0 == "") }
+    END { finish() }
+' | sed -e '/./,$!d' -e '/^ *<!--.*--> *$/d' > "$NOTES"
 [ -s "$NOTES" ] || { echo "CHANGELOG.md says nothing about $VERSION." >&2; exit 1; }
 
 echo "Archiving OpenScreens ${VERSION} (${BUILD})..."
