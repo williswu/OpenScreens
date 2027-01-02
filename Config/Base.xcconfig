@@ -4,7 +4,7 @@
 // Copy Config/Signing.example.xcconfig to Config/Signing.xcconfig and fill in
 // your own team to build for a device or to archive.
 
-MARKETING_VERSION = 1.1.0
+MARKETING_VERSION = 1.4.0
 CURRENT_PROJECT_VERSION = 10
 
 OPENSCREENS_BUNDLE_ID = com.danchen.homeport
